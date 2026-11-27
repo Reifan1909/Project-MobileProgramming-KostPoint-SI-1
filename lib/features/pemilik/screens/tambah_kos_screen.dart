@@ -33,6 +33,7 @@ class _TambahKosScreenState extends State<TambahKosScreen> {
   int _totalRooms = 10;
   int _remainingRooms = 4;
   List<String> _photoUrls = [];
+  List<String> _videoUrls = [];
   bool _isPro = false;
 
   List<String> _selectedFacilities = [
@@ -121,6 +122,7 @@ class _TambahKosScreenState extends State<TambahKosScreen> {
       longitude: _longitude,
       imageUrl: _photoUrls.first,
       images: _photoUrls,
+      videos: _videoUrls,
       remainingRooms: _remainingRooms,
       totalRooms: _totalRooms,
       facilities: _selectedFacilities,
@@ -184,6 +186,11 @@ class _TambahKosScreenState extends State<TambahKosScreen> {
             KosPhotoPickerSection(
               photoUrls: _photoUrls,
               onPhotosChanged: (list) => setState(() => _photoUrls = list),
+            ),
+            const SizedBox(height: 16),
+            KosVideoPickerSection(
+              videoUrls: _videoUrls,
+              onVideosChanged: (list) => setState(() => _videoUrls = list),
             ),
             const SizedBox(height: 16),
             KosFacilitiesPickerSection(

@@ -10,6 +10,7 @@ class KosModel {
   final double longitude;
   final String imageUrl;
   final List<String> images;
+  final List<String> videos;
   final int remainingRooms;
   final int totalRooms;
   final List<String> facilities;
@@ -31,6 +32,7 @@ class KosModel {
     required this.longitude,
     required this.imageUrl,
     this.images = const [],
+    this.videos = const [],
     required this.remainingRooms,
     required this.totalRooms,
     required this.facilities,
@@ -66,6 +68,7 @@ class KosModel {
     double? longitude,
     String? imageUrl,
     List<String>? images,
+    List<String>? videos,
     int? remainingRooms,
     int? totalRooms,
     List<String>? facilities,
@@ -91,6 +94,7 @@ class KosModel {
       longitude: longitude ?? this.longitude,
       imageUrl: effectiveImageUrl,
       images: effectiveImages,
+      videos: videos ?? this.videos,
       remainingRooms: remainingRooms ?? this.remainingRooms,
       totalRooms: totalRooms ?? this.totalRooms,
       facilities: facilities ?? this.facilities,
@@ -115,6 +119,7 @@ class KosModel {
       'longitude': longitude,
       'imageUrl': imageUrl,
       'images': allImages,
+      'videos': videos,
       'remainingRooms': remainingRooms,
       'totalRooms': totalRooms,
       'facilities': facilities,
@@ -136,6 +141,12 @@ class KosModel {
         ? parsedImages
         : (fallbackUrl.isNotEmpty ? [fallbackUrl] : const <String>[]);
 
+    final parsedVideos = (json['videos'] as List<dynamic>?)
+            ?.map((e) => e.toString())
+            .where((e) => e.trim().isNotEmpty)
+            .toList() ??
+        const <String>[];
+
     return KosModel(
       id: json['id'] as String? ?? '',
       name: json['name'] as String? ?? '',
@@ -150,6 +161,7 @@ class KosModel {
           ? fallbackUrl
           : (effectiveImages.isNotEmpty ? effectiveImages.first : ''),
       images: effectiveImages,
+      videos: parsedVideos,
       remainingRooms: json['remainingRooms'] as int? ?? 0,
       totalRooms: json['totalRooms'] as int? ?? 0,
       facilities: (json['facilities'] as List<dynamic>?)

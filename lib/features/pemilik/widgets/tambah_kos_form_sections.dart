@@ -4,6 +4,8 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/dummy_data.dart';
 import '../../../shared/widgets/campus_search_screen.dart';
 import '../../../shared/widgets/kos_image_viewer.dart';
+import '../../../shared/widgets/kos_photo_gallery_screen.dart';
+import '../../../shared/widgets/kos_video_player_screen.dart';
 import '../../../shared/widgets/map_picker_dialog.dart';
 
 class FormConstants {
@@ -743,14 +745,22 @@ class _KosPhotoPickerSectionState extends State<KosPhotoPickerSection> {
 
                   return Stack(
                     children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: SizedBox(
-                          width: 120,
-                          height: 130,
-                          child: KosImageViewer(
-                            imagePath: photoPath,
-                            fit: BoxFit.cover,
+                      GestureDetector(
+                        onTap: () => KosPhotoGalleryScreen.show(
+                          context,
+                          images: photos,
+                          initialIndex: index,
+                          title: 'Pratinjau Foto Kos',
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: SizedBox(
+                            width: 120,
+                            height: 130,
+                            child: KosImageViewer(
+                              imagePath: photoPath,
+                              fit: BoxFit.cover,
+                            ),
                           ),
                         ),
                       ),
@@ -900,6 +910,286 @@ class _KosPhotoPickerSectionState extends State<KosPhotoPickerSection> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Bagian 4B: Pemilihan & Unggah Video Tur Kos (Opsional)
+class KosVideoPickerSection extends StatefulWidget {
+  final List<String> videoUrls;
+  final ValueChanged<List<String>> onVideosChanged;
+
+  const KosVideoPickerSection({
+    super.key,
+    required this.videoUrls,
+    required this.onVideosChanged,
+  });
+
+  @override
+  State<KosVideoPickerSection> createState() => _KosVideoPickerSectionState();
+}
+
+class _KosVideoPickerSectionState extends State<KosVideoPickerSection> {
+  final _videoUrlController = TextEditingController();
+
+  @override
+  void dispose() {
+    _videoUrlController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickVideo(ImageSource source) async {
+    try {
+      final picker = ImagePicker();
+      final XFile? video = await picker.pickVideo(
+        source: source,
+        maxDuration: const Duration(minutes: 3),
+      );
+      if (video != null && !widget.videoUrls.contains(video.path)) {
+        final updated = List<String>.from(widget.videoUrls)..add(video.path);
+        widget.onVideosChanged(updated);
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Gagal memilih video: $e'),
+            backgroundColor: AppColors.danger,
+          ),
+        );
+      }
+    }
+  }
+
+  void _addVideoUrl() {
+    final text = _videoUrlController.text.trim();
+    if (text.isEmpty) return;
+    if (!widget.videoUrls.contains(text)) {
+      final updated = List<String>.from(widget.videoUrls)..add(text);
+      widget.onVideosChanged(updated);
+    }
+    _videoUrlController.clear();
+  }
+
+  void _removeVideo(int index) {
+    final updated = List<String>.from(widget.videoUrls)..removeAt(index);
+    widget.onVideosChanged(updated);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final videos = widget.videoUrls;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.cardSurface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.surfaceBorderSoft),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: _SectionHeader(
+                  title: 'Video Tur Kos (Opsional)',
+                  subtitle: 'Unggah video kondisi kamar & lingkungan kos agar penyewa makin yakin.',
+                  icon: Icons.videocam_rounded,
+                ),
+              ),
+              if (videos.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryAccent.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    '${videos.length} Video',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primaryAccent,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          if (videos.isNotEmpty) ...[
+            SizedBox(
+              height: 82,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: videos.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 10),
+                itemBuilder: (context, index) {
+                  return _UploadedVideoChip(
+                    index: index,
+                    onPlay: () => KosVideoPlayerScreen.show(
+                      context,
+                      videos: videos,
+                      initialIndex: index,
+                      title: 'Pratinjau Video Kos',
+                    ),
+                    onRemove: () => _removeVideo(index),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => _pickVideo(ImageSource.gallery),
+                  icon: const Icon(Icons.video_library_rounded, size: 18),
+                  label: const Text('Galeri Video'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.primaryAccent,
+                    side: const BorderSide(color: AppColors.primaryAccent),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    padding: const EdgeInsets.symmetric(vertical: 11),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => _pickVideo(ImageSource.camera),
+                  icon: const Icon(Icons.videocam_outlined, size: 18),
+                  label: const Text('Rekam Video'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.textPrimary,
+                    side: const BorderSide(color: AppColors.surfaceBorderSoft),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    padding: const EdgeInsets.symmetric(vertical: 11),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: TextFormField(
+                  controller: _videoUrlController,
+                  decoration: const InputDecoration(
+                    labelText: 'Atau Tempel Tautan URL Video',
+                    hintText: 'https://.../video.mp4',
+                    prefixIcon: Icon(Icons.link_rounded),
+                    isDense: true,
+                  ),
+                  onFieldSubmitted: (_) => _addVideoUrl(),
+                ),
+              ),
+              const SizedBox(width: 8),
+              ElevatedButton(
+                onPressed: _addVideoUrl,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primaryAccent,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                ),
+                child: const Text('Tambah'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _UploadedVideoChip extends StatelessWidget {
+  final int index;
+  final VoidCallback onPlay;
+  final VoidCallback onRemove;
+
+  const _UploadedVideoChip({
+    required this.index,
+    required this.onPlay,
+    required this.onRemove,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        InkWell(
+          onTap: onPlay,
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            width: 160,
+            height: 80,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              color: AppColors.backgroundColor,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: AppColors.primaryAccent.withValues(alpha: 0.4),
+              ),
+            ),
+            child: Row(
+              children: [
+                const CircleAvatar(
+                  radius: 17,
+                  backgroundColor: AppColors.primaryAccent,
+                  child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 20),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Video ${index + 1}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const Text(
+                        'Ketuk putar',
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: AppColors.textSecondaryMuted,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        Positioned(
+          top: 2,
+          right: 2,
+          child: InkWell(
+            onTap: onRemove,
+            child: Container(
+              padding: const EdgeInsets.all(3),
+              decoration: const BoxDecoration(
+                color: Colors.black54,
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.close_rounded, size: 12, color: Colors.white),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

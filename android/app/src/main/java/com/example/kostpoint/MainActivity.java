@@ -1,15 +1,26 @@
 package com.example.kostpoint;
 
+import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
 import android.location.Address;
 import android.location.Geocoder;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.MediaController;
+import android.widget.ProgressBar;
+import android.widget.TextView;
+import android.widget.VideoView;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -24,9 +35,13 @@ import io.flutter.embedding.android.FlutterActivity;
 import io.flutter.embedding.engine.FlutterEngine;
 import io.flutter.plugin.common.MethodCall;
 import io.flutter.plugin.common.MethodChannel;
+import io.flutter.plugin.common.StandardMessageCodec;
+import io.flutter.plugin.platform.PlatformView;
+import io.flutter.plugin.platform.PlatformViewFactory;
 
 public class MainActivity extends FlutterActivity {
     private static final String CHANNEL = "com.example.kostpoint/location_search";
+    private static final String VIDEO_VIEW_TYPE = "com.example.kostpoint/native_video_view";
     private final ExecutorService executor = Executors.newCachedThreadPool();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
@@ -35,6 +50,10 @@ public class MainActivity extends FlutterActivity {
         super.configureFlutterEngine(flutterEngine);
         new MethodChannel(flutterEngine.getDartExecutor().getBinaryMessenger(), CHANNEL)
                 .setMethodCallHandler(this::onMethodCall);
+        flutterEngine
+                .getPlatformViewsController()
+                .getRegistry()
+                .registerViewFactory(VIDEO_VIEW_TYPE, new NativeVideoViewFactory());
     }
 
     private void onMethodCall(@NonNull MethodCall call, @NonNull MethodChannel.Result result) {
@@ -252,5 +271,89 @@ public class MainActivity extends FlutterActivity {
     protected void onDestroy() {
         executor.shutdown();
         super.onDestroy();
+    }
+
+    private static class NativeVideoViewFactory extends PlatformViewFactory {
+        NativeVideoViewFactory() {
+            super(StandardMessageCodec.INSTANCE);
+        }
+
+        @NonNull
+        @Override
+        public PlatformView create(Context context, int viewId, @Nullable Object args) {
+            String path = "";
+            if (args instanceof Map) {
+                Object rawPath = ((Map<?, ?>) args).get("path");
+                if (rawPath != null) {
+                    path = rawPath.toString().trim();
+                }
+            }
+            return new NativeVideoPlatformView(context, path);
+        }
+    }
+
+    private static class NativeVideoPlatformView implements PlatformView {
+        private final FrameLayout container;
+        private final VideoView videoView;
+
+        NativeVideoPlatformView(Context context, String path) {
+            container = new FrameLayout(context);
+            container.setBackgroundColor(Color.BLACK);
+
+            videoView = new VideoView(context);
+            FrameLayout.LayoutParams videoParams = new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    Gravity.CENTER
+            );
+            container.addView(videoView, videoParams);
+
+            ProgressBar spinner = new ProgressBar(context);
+            FrameLayout.LayoutParams spinnerParams = new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.CENTER
+            );
+            container.addView(spinner, spinnerParams);
+
+            MediaController controller = new MediaController(context);
+            controller.setAnchorView(videoView);
+            videoView.setMediaController(controller);
+
+            videoView.setOnPreparedListener(mp -> {
+                spinner.setVisibility(View.GONE);
+                mp.setLooping(false);
+                videoView.start();
+            });
+
+            videoView.setOnErrorListener((mp, what, extra) -> {
+                spinner.setVisibility(View.GONE);
+                TextView errorText = new TextView(context);
+                errorText.setText("Video tidak dapat diputar.");
+                errorText.setTextColor(Color.WHITE);
+                errorText.setGravity(Gravity.CENTER);
+                container.addView(errorText, spinnerParams);
+                return true;
+            });
+
+            if (path.startsWith("http://") || path.startsWith("https://")) {
+                videoView.setVideoURI(Uri.parse(path));
+            } else if (!path.isEmpty()) {
+                videoView.setVideoPath(path);
+            } else {
+                spinner.setVisibility(View.GONE);
+            }
+        }
+
+        @NonNull
+        @Override
+        public View getView() {
+            return container;
+        }
+
+        @Override
+        public void dispose() {
+            videoView.stopPlayback();
+        }
     }
 }
