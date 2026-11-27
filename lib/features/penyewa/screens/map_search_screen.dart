@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart' show LatLng;
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:provider/provider.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/dummy_data.dart';
@@ -8,11 +7,12 @@ import '../../../core/utils/distance_calculator.dart';
 import '../../../shared/models/kos_model.dart';
 import '../../../shared/widgets/kos_image_viewer.dart';
 import '../../../shared/widgets/map_picker_dialog.dart';
+import '../../../shared/widgets/map_style_helper.dart';
 import '../providers/katalog_provider.dart';
 import 'detail_kos_screen.dart';
 
 /// Halaman Pencarian Peta Eksplorasi (Menu Bar Tab Peta).
-/// Menggunakan OpenStreetMap nyata untuk menampilkan sebaran lokasi kos di sekitar titik tujuan.
+/// Menggunakan Google Maps untuk menampilkan sebaran lokasi kos di sekitar titik tujuan.
 class MapSearchScreen extends StatefulWidget {
   const MapSearchScreen({super.key});
 
@@ -21,19 +21,16 @@ class MapSearchScreen extends StatefulWidget {
 }
 
 class _MapSearchScreenState extends State<MapSearchScreen> {
-  late final MapController _mapController;
+  GoogleMapController? _mapController;
   KosModel? _selectedKos;
   String? _lastDestinationId;
-
-  @override
-  void initState() {
-    super.initState();
-    _mapController = MapController();
-  }
+  AppMapStyle _mapStyle = AppMapStyle.normal;
+  Map<String, BitmapDescriptor> _markerIcons = {};
+  String _lastMarkerSignature = '';
 
   @override
   void dispose() {
-    _mapController.dispose();
+    _mapController?.dispose();
     super.dispose();
   }
 
@@ -42,10 +39,38 @@ class _MapSearchScreenState extends State<MapSearchScreen> {
       _lastDestinationId = destination.id;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
-          _mapController.move(LatLng(destination.latitude, destination.longitude), 14.5);
+          _mapController?.animateCamera(
+            CameraUpdate.newLatLngZoom(
+              LatLng(destination.latitude, destination.longitude),
+              14.8,
+            ),
+          );
         }
       });
     }
+  }
+
+  void _syncMarkerIcons(List<KosModel> kosList, double pixelRatio) {
+    final signature =
+        '${_selectedKos?.id ?? ""}|${pixelRatio.toStringAsFixed(2)}|${kosList.map((k) => "${k.id}:${k.price}:${k.isPremium}").join(",")}';
+    if (_lastMarkerSignature == signature) return;
+    _lastMarkerSignature = signature;
+
+    Future.microtask(() async {
+      final updated = <String, BitmapDescriptor>{};
+      for (final kos in kosList) {
+        final isSelected = _selectedKos?.id == kos.id;
+        updated[kos.id] = await createKosMarkerBitmap(
+          label: formatCompactKosPrice(kos.price),
+          isSelected: isSelected,
+          isPremium: kos.isPremium,
+          pixelRatio: pixelRatio,
+        );
+      }
+      if (mounted && _lastMarkerSignature == signature) {
+        setState(() => _markerIcons = updated);
+      }
+    });
   }
 
   @override
@@ -53,25 +78,31 @@ class _MapSearchScreenState extends State<MapSearchScreen> {
     final provider = context.watch<KatalogProvider>();
     final destination = provider.selectedDestination;
     final kosList = provider.sortedKosList;
+    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
 
     _checkDestinationUpdate(destination);
+    _syncMarkerIcons(kosList, pixelRatio);
 
     return Scaffold(
       backgroundColor: AppColors.backgroundColor,
-      appBar: _MapAppBar(
-        destination: destination,
-        onTapChangeLocation: () => _openMapPicker(destination),
-      ),
+      appBar: _MapAppBar(onTapChangeLocation: () => _openMapPicker(destination)),
       body: Stack(
         children: [
-          _OsmMapExplorer(
-            mapController: _mapController,
+          _GoogleMapExplorer(
+            mapStyle: _mapStyle,
             destination: destination,
             kosList: kosList,
             selectedKos: _selectedKos,
+            markerIcons: _markerIcons,
+            onMapCreated: (controller) => _mapController = controller,
             onSelectKos: (kos) {
               setState(() => _selectedKos = kos);
-              _mapController.move(LatLng(kos.latitude, kos.longitude), 15.5);
+              _mapController?.animateCamera(
+                CameraUpdate.newLatLngZoom(
+                  LatLng(kos.latitude, kos.longitude),
+                  15.8,
+                ),
+              );
             },
           ),
           Positioned(
@@ -85,10 +116,12 @@ class _MapSearchScreenState extends State<MapSearchScreen> {
           ),
           Positioned(
             right: 14,
-            bottom: _selectedKos != null ? 140 : 24,
+            bottom: _selectedKos != null ? 156 : 24,
             child: _MapFloatingControls(
               mapController: _mapController,
               destination: destination,
+              mapStyle: _mapStyle,
+              onMapStyleChanged: (style) => setState(() => _mapStyle = style),
             ),
           ),
           if (_selectedKos != null)
@@ -117,13 +150,9 @@ class _MapSearchScreenState extends State<MapSearchScreen> {
 
 /// AppBar Khusus Peta
 class _MapAppBar extends StatelessWidget implements PreferredSizeWidget {
-  final DestinationTarget destination;
   final VoidCallback onTapChangeLocation;
 
-  const _MapAppBar({
-    required this.destination,
-    required this.onTapChangeLocation,
-  });
+  const _MapAppBar({required this.onTapChangeLocation});
 
   @override
   Size get preferredSize => const Size.fromHeight(60);
@@ -142,7 +171,10 @@ class _MapAppBar extends StatelessWidget implements PreferredSizeWidget {
       actions: [
         IconButton(
           onPressed: onTapChangeLocation,
-          icon: const Icon(Icons.add_location_alt_rounded, color: AppColors.primaryAccent),
+          icon: const Icon(
+            Icons.add_location_alt_rounded,
+            color: AppColors.primaryAccent,
+          ),
           tooltip: 'Atur Titik Peta',
         ),
         const SizedBox(width: 8),
@@ -185,7 +217,11 @@ class _LocationStatusCard extends StatelessWidget {
               color: AppColors.primaryAccent.withValues(alpha: 0.15),
               borderRadius: BorderRadius.circular(8),
             ),
-            child: const Icon(Icons.near_me_rounded, color: AppColors.primaryAccent, size: 18),
+            child: const Icon(
+              Icons.near_me_rounded,
+              color: AppColors.primaryAccent,
+              size: 18,
+            ),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -195,13 +231,20 @@ class _LocationStatusCard extends StatelessWidget {
               children: [
                 Text(
                   destination.name,
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
                 Text(
                   '${destination.city} • Ketuk untuk pindah kota/lokasi',
-                  style: const TextStyle(fontSize: 11, color: AppColors.textSecondaryMuted),
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: AppColors.textSecondaryMuted,
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -216,7 +259,13 @@ class _LocationStatusCard extends StatelessWidget {
               minimumSize: Size.zero,
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
-            child: const Text('Ganti', style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.primaryAccent)),
+            child: const Text(
+              'Ganti',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: AppColors.primaryAccent,
+              ),
+            ),
           ),
         ],
       ),
@@ -224,193 +273,137 @@ class _LocationStatusCard extends StatelessWidget {
   }
 }
 
-/// Tampilan Peta Nyata OpenStreetMap dengan Sebaran Pin Kos
-class _OsmMapExplorer extends StatelessWidget {
-  final MapController mapController;
+/// Tampilan Google Maps dengan Radius Pencarian & Sebaran Pin Kos
+class _GoogleMapExplorer extends StatelessWidget {
+  final AppMapStyle mapStyle;
   final DestinationTarget destination;
   final List<KosModel> kosList;
   final KosModel? selectedKos;
+  final Map<String, BitmapDescriptor> markerIcons;
+  final ValueChanged<GoogleMapController> onMapCreated;
   final ValueChanged<KosModel> onSelectKos;
 
-  const _OsmMapExplorer({
-    required this.mapController,
+  const _GoogleMapExplorer({
+    required this.mapStyle,
     required this.destination,
     required this.kosList,
     required this.selectedKos,
+    required this.markerIcons,
+    required this.onMapCreated,
     required this.onSelectKos,
   });
 
-  @override
-  Widget build(BuildContext context) {
-    return FlutterMap(
-      mapController: mapController,
-      options: MapOptions(
-        initialCenter: LatLng(destination.latitude, destination.longitude),
-        initialZoom: 14.5,
-        minZoom: 3.0,
-        maxZoom: 19.0,
-        interactionOptions: const InteractionOptions(
-          flags: InteractiveFlag.all,
+  Set<Marker> _buildMarkers(LatLng destLatLng) {
+    final markers = <Marker>{
+      Marker(
+        markerId: const MarkerId('destination_target'),
+        position: destLatLng,
+        icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure),
+        infoWindow: InfoWindow(
+          title: destination.name,
+          snippet: destination.city,
         ),
+        zIndexInt: 2,
       ),
-      children: [
-        TileLayer(
-          urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-          fallbackUrl: 'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
-          userAgentPackageName: 'com.example.kostpoint',
+    };
+
+    for (final kos in kosList) {
+      final isSelected = selectedKos?.id == kos.id;
+      final fallbackIcon = BitmapDescriptor.defaultMarkerWithHue(
+        kos.isPremium ? BitmapDescriptor.hueOrange : BitmapDescriptor.hueRed,
+      );
+      markers.add(
+        Marker(
+          markerId: MarkerId('kos_${kos.id}'),
+          position: LatLng(kos.latitude, kos.longitude),
+          icon: markerIcons[kos.id] ?? fallbackIcon,
+          infoWindow: InfoWindow(
+            title: kos.name,
+            snippet: kos.formattedPrice,
+          ),
+          zIndexInt: isSelected ? 3 : (kos.isPremium ? 1 : 0),
+          onTap: () => onSelectKos(kos),
         ),
-        MarkerLayer(
-          markers: [
-            // Penanda Titik Tujuan (Kampus/Kantor)
-            Marker(
-              point: LatLng(destination.latitude, destination.longitude),
-              width: 140,
-              height: 60,
-              alignment: Alignment.topCenter,
-              child: _DestinationMarker(name: destination.name),
-            ),
-            // Penanda Seluruh Kos Terdaftar
-            ...kosList.map((kos) {
-              final isSelected = selectedKos?.id == kos.id;
-              return Marker(
-                point: LatLng(kos.latitude, kos.longitude),
-                width: 120,
-                height: 52,
-                alignment: Alignment.topCenter,
-                child: GestureDetector(
-                  onTap: () => onSelectKos(kos),
-                  child: _KosMarkerPin(kos: kos, isSelected: isSelected),
-                ),
-              );
-            }),
-          ],
-        ),
-      ],
-    );
+      );
+    }
+
+    return markers;
   }
-}
-
-class _DestinationMarker extends StatelessWidget {
-  final String name;
-
-  const _DestinationMarker({required this.name});
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-          decoration: BoxDecoration(
-            color: AppColors.primaryAccent,
-            borderRadius: BorderRadius.circular(6),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.2),
-                blurRadius: 4,
-                offset: const Offset(0, 2),
+    final destLatLng = LatLng(destination.latitude, destination.longitude);
+
+    return GoogleMap(
+      initialCameraPosition: CameraPosition(target: destLatLng, zoom: 14.8),
+      mapType: mapStyle.mapType,
+      buildingsEnabled: true,
+      compassEnabled: false,
+      mapToolbarEnabled: false,
+      myLocationButtonEnabled: false,
+      zoomControlsEnabled: false,
+      onMapCreated: onMapCreated,
+      circles: {
+        Circle(
+          circleId: const CircleId('destination_radius'),
+          center: destLatLng,
+          radius: 1500,
+          fillColor: AppColors.primaryAccent.withValues(alpha: 0.1),
+          strokeColor: AppColors.primaryAccent.withValues(alpha: 0.45),
+          strokeWidth: 2,
+        ),
+      },
+      polylines: selectedKos == null
+          ? const {}
+          : {
+              Polyline(
+                polylineId: const PolylineId('selected_kos_line'),
+                points: [
+                  destLatLng,
+                  LatLng(selectedKos!.latitude, selectedKos!.longitude),
+                ],
+                color: AppColors.primaryAccent,
+                width: 4,
+                patterns: [PatternItem.dash(16), PatternItem.gap(10)],
               ),
-            ],
-          ),
-          child: Text(
-            name.split(' ').take(3).join(' '),
-            style: const TextStyle(
-              color: AppColors.white,
-              fontSize: 10,
-              fontWeight: FontWeight.w700,
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-        const Icon(Icons.stars_rounded, color: AppColors.primaryAccent, size: 28),
-      ],
-    );
-  }
-}
-
-class _KosMarkerPin extends StatelessWidget {
-  final KosModel kos;
-  final bool isSelected;
-
-  const _KosMarkerPin({
-    required this.kos,
-    required this.isSelected,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-          decoration: BoxDecoration(
-            color: isSelected ? AppColors.textPrimary : AppColors.cardSurface,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: isSelected ? AppColors.primaryAccent : AppColors.surfaceBorderSoft,
-              width: 1,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.15),
-                blurRadius: 5,
-                offset: const Offset(0, 2),
-              ),
-            ],
-          ),
-          child: Text(
-            kos.name.split(' ').take(2).join(' '),
-            style: TextStyle(
-              fontSize: 9,
-              fontWeight: FontWeight.w700,
-              color: isSelected ? AppColors.white : AppColors.textPrimary,
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-        Icon(
-          Icons.location_on_rounded,
-          size: isSelected ? 30 : 24,
-          color: isSelected ? AppColors.primaryAccent : AppColors.textSecondaryMuted,
-        ),
-      ],
+            },
+      markers: _buildMarkers(destLatLng),
     );
   }
 }
 
 class _MapFloatingControls extends StatelessWidget {
-  final MapController mapController;
+  final GoogleMapController? mapController;
   final DestinationTarget destination;
+  final AppMapStyle mapStyle;
+  final ValueChanged<AppMapStyle> onMapStyleChanged;
 
   const _MapFloatingControls({
     required this.mapController,
     required this.destination,
+    required this.mapStyle,
+    required this.onMapStyleChanged,
   });
 
   @override
   Widget build(BuildContext context) {
     return Column(
       children: [
+        MapStyleSelectorButton(
+          currentStyle: mapStyle,
+          onSelected: onMapStyleChanged,
+        ),
+        const SizedBox(height: 8),
         _ControlCircleButton(
           icon: Icons.add_rounded,
           tooltip: 'Perbesar Peta',
-          onPressed: () {
-            final zoom = mapController.camera.zoom;
-            mapController.move(mapController.camera.center, zoom + 1);
-          },
+          onPressed: () => mapController?.animateCamera(CameraUpdate.zoomIn()),
         ),
         const SizedBox(height: 8),
         _ControlCircleButton(
           icon: Icons.remove_rounded,
           tooltip: 'Perkecil Peta',
-          onPressed: () {
-            final zoom = mapController.camera.zoom;
-            mapController.move(mapController.camera.center, zoom - 1);
-          },
+          onPressed: () => mapController?.animateCamera(CameraUpdate.zoomOut()),
         ),
         const SizedBox(height: 8),
         _ControlCircleButton(
@@ -418,7 +411,12 @@ class _MapFloatingControls extends StatelessWidget {
           tooltip: 'Kembali ke Titik Tujuan',
           iconColor: AppColors.primaryAccent,
           onPressed: () {
-            mapController.move(LatLng(destination.latitude, destination.longitude), 14.5);
+            mapController?.animateCamera(
+              CameraUpdate.newLatLngZoom(
+                LatLng(destination.latitude, destination.longitude),
+                14.8,
+              ),
+            );
           },
         ),
       ],
@@ -444,7 +442,9 @@ class _ControlCircleButton extends StatelessWidget {
     return Material(
       color: AppColors.cardSurface,
       elevation: 3,
-      shape: const CircleBorder(side: BorderSide(color: AppColors.surfaceBorderSoft)),
+      shape: const CircleBorder(
+        side: BorderSide(color: AppColors.surfaceBorderSoft),
+      ),
       child: IconButton(
         icon: Icon(icon, size: 20, color: iconColor ?? AppColors.textPrimary),
         tooltip: tooltip,
@@ -484,10 +484,7 @@ class _KosMapPreviewCard extends StatelessWidget {
         Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (_) => DetailKosScreen(
-              kos: kos,
-              destination: target,
-            ),
+            builder: (_) => DetailKosScreen(kos: kos, destination: target),
           ),
         );
       },
@@ -512,52 +509,144 @@ class _KosMapPreviewCard extends StatelessWidget {
               borderRadius: BorderRadius.circular(12),
               child: KosImageViewer(
                 imagePath: kos.imageUrl,
-                width: 80,
-                height: 80,
+                width: 82,
+                height: 82,
                 fit: BoxFit.cover,
               ),
             ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        kos.name,
-                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    InkWell(
-                      onTap: onClose,
-                      child: const Icon(Icons.close_rounded, size: 18, color: AppColors.textSecondaryMuted),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  '$distText • $travel',
-                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.primaryAccent),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  kos.formattedPrice,
-                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
-                ),
-              ],
+            const SizedBox(width: 12),
+            Expanded(
+              child: _PreviewCardDetails(
+                kos: kos,
+                distText: distText,
+                travel: travel,
+                onClose: onClose,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
+
+class _PreviewCardDetails extends StatelessWidget {
+  final KosModel kos;
+  final String distText;
+  final String travel;
+  final VoidCallback onClose;
+
+  const _PreviewCardDetails({
+    required this.kos,
+    required this.distText,
+    required this.travel,
+    required this.onClose,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            if (kos.isPremium) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                margin: const EdgeInsets.only(right: 6),
+                decoration: BoxDecoration(
+                  color: AppColors.premiumGold,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: const Text(
+                  'PRO',
+                  style: TextStyle(
+                    fontSize: 9,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.white,
+                  ),
+                ),
+              ),
+            ],
+            Expanded(
+              child: Text(
+                kos.name,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            InkWell(
+              onTap: onClose,
+              child: const Icon(
+                Icons.close_rounded,
+                size: 18,
+                color: AppColors.textSecondaryMuted,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 3),
+        Text(
+          '$distText • $travel',
+          style: const TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: AppColors.primaryAccent,
+          ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                kos.formattedPrice,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => openExternalGoogleMaps(
+                context,
+                latitude: kos.latitude,
+                longitude: kos.longitude,
+              ),
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                side: const BorderSide(color: AppColors.primaryAccent),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              icon: const Icon(
+                Icons.directions_rounded,
+                size: 14,
+                color: AppColors.primaryAccent,
+              ),
+              label: const Text(
+                'Rute',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.primaryAccent,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
 }

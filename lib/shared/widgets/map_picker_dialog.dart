@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:latlong2/latlong.dart' show LatLng;
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/dummy_data.dart';
+import 'map_style_helper.dart';
 
 /// Halaman Penuh Penandaan & Pemilihan Titik Lokasi Peta (Center-Pinned Map Picker ala Gojek/Grab).
-/// Dilengkapi Live Autocomplete Pencarian Universitas dan OpenStreetMap nyata.
+/// Dilengkapi Live Autocomplete Pencarian Universitas dan Google Maps nyata.
 class MapPickerDialog extends StatefulWidget {
   final DestinationTarget initialTarget;
 
@@ -33,18 +33,19 @@ class MapPickerDialog extends StatefulWidget {
 }
 
 class _MapPickerDialogState extends State<MapPickerDialog> {
-  late final MapController _mapController;
+  GoogleMapController? _mapController;
   late double _latitude;
   late double _longitude;
   late String _locationName;
   late String _locationAddress;
   late String _selectedCity;
   bool _isLoadingGps = false;
+  AppMapStyle _mapStyle = AppMapStyle.normal;
+  LatLng? _programmaticTarget;
 
   @override
   void initState() {
     super.initState();
-    _mapController = MapController();
     _latitude = widget.initialTarget.latitude;
     _longitude = widget.initialTarget.longitude;
     _locationName = widget.initialTarget.name;
@@ -54,21 +55,29 @@ class _MapPickerDialogState extends State<MapPickerDialog> {
 
   @override
   void dispose() {
-    _mapController.dispose();
+    _mapController?.dispose();
     super.dispose();
+  }
+
+  Future<void> _animateMapTo(double lat, double lng, double zoom) async {
+    final target = LatLng(lat, lng);
+    _programmaticTarget = target;
+    await _mapController?.animateCamera(
+      CameraUpdate.newLatLngZoom(target, zoom),
+    );
   }
 
   Future<void> _fetchCurrentGps() async {
     setState(() => _isLoadingGps = true);
     try {
-      bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
       if (!serviceEnabled) {
         if (!mounted) return;
         _showToast('Layanan lokasi (GPS) perangkat belum aktif.');
         return;
       }
 
-      LocationPermission permission = await Geolocator.checkPermission();
+      var permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
         permission = await Geolocator.requestPermission();
         if (permission == LocationPermission.denied) {
@@ -96,10 +105,10 @@ class _MapPickerDialogState extends State<MapPickerDialog> {
         _selectedCity = 'Lokasi Terkini';
       });
 
-      _mapController.move(LatLng(_latitude, _longitude), 16.0);
-      _showToast('Mengarahkan ke koordinat GPS terkini!');
+      await _animateMapTo(_latitude, _longitude, 16.0);
+      if (mounted) _showToast('Mengarahkan ke koordinat GPS terkini!');
     } catch (e) {
-      _showToast('Gagal memuat GPS: $e');
+      if (mounted) _showToast('Gagal memuat GPS: $e');
     } finally {
       if (mounted) setState(() => _isLoadingGps = false);
     }
@@ -121,11 +130,21 @@ class _MapPickerDialogState extends State<MapPickerDialog> {
     Navigator.pop(context, result);
   }
 
-  void _onPositionChanged(double lat, double lng) {
+  void _onCenterSettled(LatLng center) {
+    final target = _programmaticTarget;
+    if (target != null) {
+      final isNearTarget =
+          (center.latitude - target.latitude).abs() < 0.0002 &&
+          (center.longitude - target.longitude).abs() < 0.0002;
+      _programmaticTarget = null;
+      if (isNearTarget) return;
+    }
+
     setState(() {
-      _latitude = lat;
-      _longitude = lng;
-      _locationAddress = 'Koordinat: ${_latitude.toStringAsFixed(5)}, ${_longitude.toStringAsFixed(5)}';
+      _latitude = center.latitude;
+      _longitude = center.longitude;
+      _locationAddress =
+          'Koordinat: ${_latitude.toStringAsFixed(5)}, ${_longitude.toStringAsFixed(5)}';
     });
   }
 
@@ -137,8 +156,8 @@ class _MapPickerDialogState extends State<MapPickerDialog> {
       _locationAddress = dest.address;
       _selectedCity = dest.city;
     });
-    _mapController.move(LatLng(dest.latitude, dest.longitude), 16.0);
-    _showToast('📍 Peta dipindahkan ke: ${dest.name}');
+    _animateMapTo(dest.latitude, dest.longitude, 16.0);
+    _showToast('Peta dipindahkan ke: ${dest.name}');
   }
 
   @override
@@ -154,20 +173,21 @@ class _MapPickerDialogState extends State<MapPickerDialog> {
       ),
       body: Stack(
         children: [
-          // 1. Peta Nyata OpenStreetMap (Layar Penuh, gesture bebas 100%)
           Positioned.fill(
-            child: _OsmCenterPinMapPicker(
+            child: _GoogleCenterPinMapPicker(
               mapController: _mapController,
+              mapStyle: _mapStyle,
+              onMapStyleChanged: (style) => setState(() => _mapStyle = style),
+              onMapCreated: (controller) => _mapController = controller,
               latitude: _latitude,
               longitude: _longitude,
               locationName: _locationName,
-              onCenterChanged: _onPositionChanged,
+              onUserDragStarted: () => _programmaticTarget = null,
+              onCenterSettled: _onCenterSettled,
               onGpsPressed: _fetchCurrentGps,
               isLoadingGps: _isLoadingGps,
             ),
           ),
-
-          // 2. Header Pencarian dengan Live Autocomplete & Preset Kampus
           Positioned(
             top: 12,
             left: 0,
@@ -181,8 +201,6 @@ class _MapPickerDialogState extends State<MapPickerDialog> {
               ],
             ),
           ),
-
-          // 3. Bottom Bar Konfirmasi Titik Peta Terpilih
           Positioned(
             bottom: 0,
             left: 0,
@@ -204,7 +222,7 @@ class _MapPickerDialogState extends State<MapPickerDialog> {
   }
 }
 
-/// Search bar cerdas dengan Live Autocomplete Suggestions (otomatis menampilkan universitas saat diketik)
+/// Search bar cerdas dengan Live Autocomplete Suggestions
 class _MapSearchBarWithSuggestions extends StatefulWidget {
   final ValueChanged<DestinationTarget> onSelectedDestination;
 
@@ -213,10 +231,12 @@ class _MapSearchBarWithSuggestions extends StatefulWidget {
   });
 
   @override
-  State<_MapSearchBarWithSuggestions> createState() => _MapSearchBarWithSuggestionsState();
+  State<_MapSearchBarWithSuggestions> createState() =>
+      _MapSearchBarWithSuggestionsState();
 }
 
-class _MapSearchBarWithSuggestionsState extends State<_MapSearchBarWithSuggestions> {
+class _MapSearchBarWithSuggestionsState
+    extends State<_MapSearchBarWithSuggestions> {
   final TextEditingController _controller = TextEditingController();
   final FocusNode _focusNode = FocusNode();
   List<DestinationTarget> _suggestions = [];
@@ -245,10 +265,9 @@ class _MapSearchBarWithSuggestionsState extends State<_MapSearchBarWithSuggestio
 
     final q = query.toLowerCase().trim();
     final results = DummyData.popularDestinations.where((d) {
-      final nameMatch = d.name.toLowerCase().contains(q);
-      final cityMatch = d.city.toLowerCase().contains(q);
-      final addrMatch = d.address.toLowerCase().contains(q);
-      return nameMatch || cityMatch || addrMatch;
+      return d.name.toLowerCase().contains(q) ||
+          d.city.toLowerCase().contains(q) ||
+          d.address.toLowerCase().contains(q);
     }).toList();
 
     setState(() => _suggestions = results);
@@ -278,7 +297,10 @@ class _MapSearchBarWithSuggestionsState extends State<_MapSearchBarWithSuggestio
               onChanged: _onSearchChanged,
               decoration: InputDecoration(
                 hintText: 'Cari universitas (UPI, UNAND, ITB, UI, UGM...)',
-                prefixIcon: const Icon(Icons.search_rounded, color: AppColors.primaryAccent),
+                prefixIcon: const Icon(
+                  Icons.search_rounded,
+                  color: AppColors.primaryAccent,
+                ),
                 suffixIcon: _controller.text.isNotEmpty
                     ? IconButton(
                         icon: const Icon(Icons.clear_rounded, size: 18),
@@ -288,7 +310,8 @@ class _MapSearchBarWithSuggestionsState extends State<_MapSearchBarWithSuggestio
                         },
                       )
                     : null,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 isDense: true,
                 filled: true,
                 fillColor: AppColors.cardSurface,
@@ -297,7 +320,7 @@ class _MapSearchBarWithSuggestionsState extends State<_MapSearchBarWithSuggestio
                   borderSide: BorderSide.none,
                 ),
               ),
-              onSubmitted: (query) {
+              onSubmitted: (_) {
                 if (_suggestions.isNotEmpty) {
                   _selectDestination(_suggestions.first);
                 }
@@ -306,54 +329,88 @@ class _MapSearchBarWithSuggestionsState extends State<_MapSearchBarWithSuggestio
           ),
           if (_suggestions.isNotEmpty && _isFocused) ...[
             const SizedBox(height: 6),
-            Material(
-              elevation: 8,
-              borderRadius: BorderRadius.circular(14),
-              color: AppColors.cardSurface,
-              child: Container(
-                constraints: const BoxConstraints(maxHeight: 220),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.surfaceBorderSoft),
-                ),
-                child: ListView.separated(
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  itemCount: _suggestions.length,
-                  separatorBuilder: (context, index) => const Divider(height: 1, color: AppColors.surfaceBorderSoft),
-                  itemBuilder: (context, index) {
-                    final item = _suggestions[index];
-                    return ListTile(
-                      dense: true,
-                      leading: Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: AppColors.primaryAccent.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: const Icon(Icons.school_rounded, size: 18, color: AppColors.primaryAccent),
-                      ),
-                      title: Text(
-                        item.name,
-                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: Text(
-                        '${item.address} • ${item.city}',
-                        style: const TextStyle(fontSize: 11, color: AppColors.textSecondaryMuted),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 12, color: AppColors.textSecondaryMuted),
-                      onTap: () => _selectDestination(item),
-                    );
-                  },
-                ),
-              ),
+            _SuggestionListCard(
+              suggestions: _suggestions,
+              onSelect: _selectDestination,
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+class _SuggestionListCard extends StatelessWidget {
+  final List<DestinationTarget> suggestions;
+  final ValueChanged<DestinationTarget> onSelect;
+
+  const _SuggestionListCard({
+    required this.suggestions,
+    required this.onSelect,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      elevation: 8,
+      borderRadius: BorderRadius.circular(14),
+      color: AppColors.cardSurface,
+      child: Container(
+        constraints: const BoxConstraints(maxHeight: 220),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppColors.surfaceBorderSoft),
+        ),
+        child: ListView.separated(
+          shrinkWrap: true,
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          itemCount: suggestions.length,
+          separatorBuilder: (_, _) =>
+              const Divider(height: 1, color: AppColors.surfaceBorderSoft),
+          itemBuilder: (_, index) {
+            final item = suggestions[index];
+            return ListTile(
+              dense: true,
+              leading: Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: AppColors.primaryAccent.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Icon(
+                  Icons.school_rounded,
+                  size: 18,
+                  color: AppColors.primaryAccent,
+                ),
+              ),
+              title: Text(
+                item.name,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: Text(
+                '${item.address} • ${item.city}',
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: AppColors.textSecondaryMuted,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: const Icon(
+                Icons.arrow_forward_ios_rounded,
+                size: 12,
+                color: AppColors.textSecondaryMuted,
+              ),
+              onTap: () => onSelect(item),
+            );
+          },
+        ),
       ),
     );
   }
@@ -373,19 +430,29 @@ class _CityPresetChips extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16),
         scrollDirection: Axis.horizontal,
         itemCount: DummyData.popularDestinations.length,
-        separatorBuilder: (context, index) => const SizedBox(width: 8),
-        itemBuilder: (context, index) {
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
+        itemBuilder: (_, index) {
           final item = DummyData.popularDestinations[index];
           final cleanName = item.name.split(' (').first;
 
           return ActionChip(
-            avatar: const Icon(Icons.school_rounded, size: 14, color: AppColors.primaryAccent),
+            avatar: const Icon(
+              Icons.school_rounded,
+              size: 14,
+              color: AppColors.primaryAccent,
+            ),
             label: Text('$cleanName (${item.city})'),
             backgroundColor: AppColors.cardSurface,
             side: const BorderSide(color: AppColors.surfaceBorderSoft),
             elevation: 2,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            labelStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+            labelStyle: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textPrimary,
+            ),
             onPressed: () => onSelect(item),
           );
         },
@@ -394,119 +461,69 @@ class _CityPresetChips extends StatelessWidget {
   }
 }
 
-/// Peta OpenStreetMap dengan Pin Tengah Statis Persis Seperti Aplikasi Gojek/Grab
-class _OsmCenterPinMapPicker extends StatelessWidget {
-  final MapController mapController;
+/// Google Maps dengan Pin Tengah Statis Persis Seperti Aplikasi Gojek/Grab
+class _GoogleCenterPinMapPicker extends StatefulWidget {
+  final GoogleMapController? mapController;
+  final AppMapStyle mapStyle;
+  final ValueChanged<AppMapStyle> onMapStyleChanged;
+  final ValueChanged<GoogleMapController> onMapCreated;
   final double latitude;
   final double longitude;
   final String locationName;
-  final Function(double, double) onCenterChanged;
+  final VoidCallback onUserDragStarted;
+  final ValueChanged<LatLng> onCenterSettled;
   final VoidCallback onGpsPressed;
   final bool isLoadingGps;
 
-  const _OsmCenterPinMapPicker({
+  const _GoogleCenterPinMapPicker({
     required this.mapController,
+    required this.mapStyle,
+    required this.onMapStyleChanged,
+    required this.onMapCreated,
     required this.latitude,
     required this.longitude,
     required this.locationName,
-    required this.onCenterChanged,
+    required this.onUserDragStarted,
+    required this.onCenterSettled,
     required this.onGpsPressed,
     required this.isLoadingGps,
   });
 
   @override
+  State<_GoogleCenterPinMapPicker> createState() =>
+      _GoogleCenterPinMapPickerState();
+}
+
+class _GoogleCenterPinMapPickerState extends State<_GoogleCenterPinMapPicker> {
+  late LatLng _lastCameraCenter;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastCameraCenter = LatLng(widget.latitude, widget.longitude);
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Stack(
       children: [
-        // Peta Nyata OpenStreetMap Dunia & Indonesia (Bebas Gesture)
-        FlutterMap(
-          mapController: mapController,
-          options: MapOptions(
-            initialCenter: LatLng(latitude, longitude),
-            initialZoom: 15.0,
-            minZoom: 3.0,
-            maxZoom: 19.0,
-            interactionOptions: const InteractionOptions(
-              flags: InteractiveFlag.all,
-            ),
-            onPositionChanged: (camera, hasGesture) {
-              if (hasGesture) {
-                onCenterChanged(camera.center.latitude, camera.center.longitude);
-              }
-            },
+        GoogleMap(
+          initialCameraPosition: CameraPosition(
+            target: LatLng(widget.latitude, widget.longitude),
+            zoom: 15.5,
           ),
-          children: [
-            TileLayer(
-              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-              fallbackUrl: 'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
-              userAgentPackageName: 'com.example.kostpoint',
-            ),
-          ],
+          mapType: widget.mapStyle.mapType,
+          buildingsEnabled: true,
+          compassEnabled: false,
+          mapToolbarEnabled: false,
+          myLocationButtonEnabled: false,
+          zoomControlsEnabled: false,
+          onMapCreated: widget.onMapCreated,
+          onCameraMoveStarted: widget.onUserDragStarted,
+          onCameraMove: (pos) => _lastCameraCenter = pos.target,
+          onCameraIdle: () => widget.onCenterSettled(_lastCameraCenter),
         ),
-
-        // Pin Tengah Statis (Wajib IgnorePointer agar sentuhan jari tidak terblokir!)
-        IgnorePointer(
-          ignoring: true,
-          child: Center(
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 34),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: AppColors.textPrimary.withValues(alpha: 0.9),
-                      borderRadius: BorderRadius.circular(8),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.25),
-                          blurRadius: 6,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.pin_drop_rounded, size: 14, color: AppColors.primaryAccent),
-                        const SizedBox(width: 4),
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 180),
-                          child: Text(
-                            locationName.isNotEmpty ? locationName : 'Titik Terpilih',
-                            style: const TextStyle(
-                              color: AppColors.white,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Icon(
-                    Icons.location_on_rounded,
-                    size: 46,
-                    color: AppColors.primaryAccent,
-                  ),
-                  Container(
-                    width: 10,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.3),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-
-        // Panduan Geser Peta di Bagian Atas
+        _CenterPinOverlay(locationName: widget.locationName),
         const IgnorePointer(
           ignoring: true,
           child: Align(
@@ -517,39 +534,141 @@ class _OsmCenterPinMapPicker extends StatelessWidget {
             ),
           ),
         ),
-
-        // Kontrol Tombol Floating (+, -, dan Tombol GPS)
         Positioned(
           right: 14,
           bottom: 160,
+          child: _PickerFloatingControls(
+            mapController: widget.mapController,
+            mapStyle: widget.mapStyle,
+            onMapStyleChanged: widget.onMapStyleChanged,
+            onGpsPressed: widget.onGpsPressed,
+            isLoadingGps: widget.isLoadingGps,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _CenterPinOverlay extends StatelessWidget {
+  final String locationName;
+
+  const _CenterPinOverlay({required this.locationName});
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      ignoring: true,
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 34),
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              _FloatingMapIconButton(
-                icon: Icons.add_rounded,
-                tooltip: 'Perbesar Peta',
-                onPressed: () {
-                  final zoom = mapController.camera.zoom;
-                  mapController.move(mapController.camera.center, zoom + 1);
-                },
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: AppColors.textPrimary.withValues(alpha: 0.9),
+                  borderRadius: BorderRadius.circular(8),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.25),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.pin_drop_rounded,
+                      size: 14,
+                      color: AppColors.primaryAccent,
+                    ),
+                    const SizedBox(width: 4),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 180),
+                      child: Text(
+                        locationName.isNotEmpty
+                            ? locationName
+                            : 'Titik Terpilih',
+                        style: const TextStyle(
+                          color: AppColors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              const SizedBox(height: 8),
-              _FloatingMapIconButton(
-                icon: Icons.remove_rounded,
-                tooltip: 'Perkecil Peta',
-                onPressed: () {
-                  final zoom = mapController.camera.zoom;
-                  mapController.move(mapController.camera.center, zoom - 1);
-                },
+              const Icon(
+                Icons.location_on_rounded,
+                size: 46,
+                color: AppColors.primaryAccent,
               ),
-              const SizedBox(height: 8),
-              _FloatingMapIconButton(
-                icon: isLoadingGps ? Icons.hourglass_top_rounded : Icons.my_location_rounded,
-                tooltip: 'Lokasi GPS Saya',
-                iconColor: AppColors.primaryAccent,
-                onPressed: onGpsPressed,
+              Container(
+                width: 10,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.3),
+                  borderRadius: BorderRadius.circular(4),
+                ),
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PickerFloatingControls extends StatelessWidget {
+  final GoogleMapController? mapController;
+  final AppMapStyle mapStyle;
+  final ValueChanged<AppMapStyle> onMapStyleChanged;
+  final VoidCallback onGpsPressed;
+  final bool isLoadingGps;
+
+  const _PickerFloatingControls({
+    required this.mapController,
+    required this.mapStyle,
+    required this.onMapStyleChanged,
+    required this.onGpsPressed,
+    required this.isLoadingGps,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        MapStyleSelectorButton(
+          currentStyle: mapStyle,
+          onSelected: onMapStyleChanged,
+        ),
+        const SizedBox(height: 8),
+        _FloatingMapIconButton(
+          icon: Icons.add_rounded,
+          tooltip: 'Perbesar Peta',
+          onPressed: () => mapController?.animateCamera(CameraUpdate.zoomIn()),
+        ),
+        const SizedBox(height: 8),
+        _FloatingMapIconButton(
+          icon: Icons.remove_rounded,
+          tooltip: 'Perkecil Peta',
+          onPressed: () => mapController?.animateCamera(CameraUpdate.zoomOut()),
+        ),
+        const SizedBox(height: 8),
+        _FloatingMapIconButton(
+          icon: isLoadingGps
+              ? Icons.hourglass_top_rounded
+              : Icons.my_location_rounded,
+          tooltip: 'Lokasi GPS Saya',
+          iconColor: AppColors.primaryAccent,
+          onPressed: onGpsPressed,
         ),
       ],
     );
@@ -577,11 +696,19 @@ class _MapDragHintPill extends StatelessWidget {
       child: const Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.touch_app_rounded, size: 14, color: AppColors.primaryAccent),
+          Icon(
+            Icons.touch_app_rounded,
+            size: 14,
+            color: AppColors.primaryAccent,
+          ),
           SizedBox(width: 6),
           Text(
             'Geser peta untuk menempatkan pin lokasi',
-            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textPrimary,
+            ),
           ),
         ],
       ),
@@ -607,7 +734,9 @@ class _FloatingMapIconButton extends StatelessWidget {
     return Material(
       color: AppColors.cardSurface,
       elevation: 4,
-      shape: const CircleBorder(side: BorderSide(color: AppColors.surfaceBorderSoft)),
+      shape: const CircleBorder(
+        side: BorderSide(color: AppColors.surfaceBorderSoft),
+      ),
       child: IconButton(
         icon: Icon(icon, size: 20, color: iconColor ?? AppColors.textPrimary),
         tooltip: tooltip,
@@ -669,14 +798,21 @@ class _MapBottomBar extends StatelessWidget {
                   children: [
                     Text(
                       locationName,
-                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                      ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 2),
                     Text(
                       '$locationAddress • ($city)',
-                      style: const TextStyle(fontSize: 11, color: AppColors.textSecondaryMuted),
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppColors.textSecondaryMuted,
+                      ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -697,8 +833,15 @@ class _MapBottomBar extends StatelessWidget {
               IconButton.filledTonal(
                 onPressed: isLoadingGps ? null : onGpsPressed,
                 icon: isLoadingGps
-                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.my_location_rounded, color: AppColors.primaryAccent),
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(
+                        Icons.my_location_rounded,
+                        color: AppColors.primaryAccent,
+                      ),
                 tooltip: 'Gunakan Lokasi GPS Saya',
               ),
             ],
@@ -710,7 +853,9 @@ class _MapBottomBar extends StatelessWidget {
               onPressed: onApply,
               style: ElevatedButton.styleFrom(
                 padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
               icon: const Icon(Icons.check_rounded, size: 20),
               label: const Text(

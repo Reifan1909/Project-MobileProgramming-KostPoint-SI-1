@@ -6,6 +6,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/dummy_data.dart';
 import '../../../core/utils/distance_calculator.dart';
 import '../../../shared/models/kos_model.dart';
+import '../../../shared/widgets/map_style_helper.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../auth/screens/login_screen.dart';
 import '../../../shared/models/user_model.dart';
@@ -221,6 +222,37 @@ class DetailRouteCard extends StatelessWidget {
                   value: '± $walkMins menit',
                 ),
               ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () => openExternalGoogleMaps(
+                context,
+                latitude: kos.latitude,
+                longitude: kos.longitude,
+              ),
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 11),
+                side: const BorderSide(color: AppColors.primaryAccent),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              icon: const Icon(
+                Icons.directions_rounded,
+                size: 18,
+                color: AppColors.primaryAccent,
+              ),
+              label: const Text(
+                'Buka Rute di Google Maps',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.primaryAccent,
+                ),
+              ),
             ),
           ),
         ],
