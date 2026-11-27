@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/dummy_data.dart';
+import '../../../shared/widgets/campus_search_screen.dart';
 import '../../../shared/widgets/kos_card.dart';
 import '../../../shared/widgets/map_picker_dialog.dart';
 import '../../auth/providers/auth_provider.dart';
@@ -33,6 +34,7 @@ class KatalogScreen extends StatelessWidget {
                 children: [
                   _DestinationSelectorCard(
                     destination: destination,
+                    onTapSearch: () => _openCampusSearch(context, destination),
                     onTapChange: () => _openMapPicker(context, destination),
                   ),
                   const SizedBox(height: 14),
@@ -125,6 +127,20 @@ class KatalogScreen extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  Future<void> _openCampusSearch(
+    BuildContext context,
+    DestinationTarget current,
+  ) async {
+    final result = await CampusSearchScreen.show(
+      context,
+      currentTarget: current,
+      showPickOnMapOption: true,
+    );
+    if (result != null && context.mounted) {
+      context.read<KatalogProvider>().updateDestination(result);
+    }
   }
 
   Future<void> _openMapPicker(BuildContext context, DestinationTarget current) async {
@@ -243,13 +259,15 @@ class _KatalogAppBar extends StatelessWidget implements PreferredSizeWidget {
   }
 }
 
-/// Kartu Pemilihan Titik Tujuan Maps Dinamis
+/// Kartu Pemilihan Titik Tujuan Maps Dinamis dengan Tombol Pencarian Kampus
 class _DestinationSelectorCard extends StatelessWidget {
   final DestinationTarget destination;
+  final VoidCallback onTapSearch;
   final VoidCallback onTapChange;
 
   const _DestinationSelectorCard({
     required this.destination,
+    required this.onTapSearch,
     required this.onTapChange,
   });
 
@@ -272,95 +290,58 @@ class _DestinationSelectorCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              const Icon(
-                Icons.map_rounded,
-                color: AppColors.primaryAccent,
-                size: 20,
-              ),
-              const SizedBox(width: 8),
-              const Expanded(
-                child: Text(
-                  'Titik Peta Pencarian Dinamis',
-                  style: TextStyle(
-                    fontSize: 12,
+          _DestinationSearchTriggerBar(
+            onTapSearch: onTapSearch,
+            onTapMap: onTapChange,
+          ),
+          const SizedBox(height: 12),
+          InkWell(
+            onTap: onTapSearch,
+            borderRadius: BorderRadius.circular(10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  destination.name,
+                  style: const TextStyle(
+                    fontSize: 15,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.textSecondaryMuted,
-                    letterSpacing: 0.3,
+                    color: AppColors.textPrimary,
                   ),
                 ),
-              ),
-              InkWell(
-                onTap: onTapChange,
-                borderRadius: BorderRadius.circular(8),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                const SizedBox(height: 4),
+                Text(
+                  '${destination.address} • ${destination.city}',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textSecondaryMuted,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                   decoration: BoxDecoration(
-                    color: AppColors.primaryAccent.withValues(alpha: 0.1),
+                    color: AppColors.backgroundColor,
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  child: const Row(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        'Pilih Peta',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.primaryAccent,
-                        ),
-                      ),
-                      SizedBox(width: 2),
-                      Icon(
-                        Icons.pin_drop_rounded,
-                        size: 14,
+                      const Icon(
+                        Icons.gps_fixed_rounded,
+                        size: 12,
                         color: AppColors.primaryAccent,
                       ),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Koordinat: ${destination.latitude.toStringAsFixed(5)}, ${destination.longitude.toStringAsFixed(5)}',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontFamily: 'monospace',
+                          color: AppColors.textSecondaryMuted,
+                        ),
+                      ),
                     ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            destination.name,
-            style: const TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              color: AppColors.textPrimary,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            '${destination.address} • ${destination.city}',
-            style: const TextStyle(
-              fontSize: 12,
-              color: AppColors.textSecondaryMuted,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            decoration: BoxDecoration(
-              color: AppColors.backgroundColor,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.gps_fixed_rounded,
-                  size: 12,
-                  color: AppColors.primaryAccent,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  'Koordinat: ${destination.latitude.toStringAsFixed(5)}, ${destination.longitude.toStringAsFixed(5)}',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontFamily: 'monospace',
-                    color: AppColors.textSecondaryMuted,
                   ),
                 ),
               ],
@@ -368,6 +349,91 @@ class _DestinationSelectorCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _DestinationSearchTriggerBar extends StatelessWidget {
+  final VoidCallback onTapSearch;
+  final VoidCallback onTapMap;
+
+  const _DestinationSearchTriggerBar({
+    required this.onTapSearch,
+    required this.onTapMap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: InkWell(
+            onTap: onTapSearch,
+            borderRadius: BorderRadius.circular(12),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: AppColors.backgroundColor,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.surfaceBorderSoft),
+              ),
+              child: const Row(
+                children: [
+                  Icon(
+                    Icons.search_rounded,
+                    size: 18,
+                    color: AppColors.primaryAccent,
+                  ),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Cari kampus di Indonesia...',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.textSecondaryMuted,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        InkWell(
+          onTap: onTapMap,
+          borderRadius: BorderRadius.circular(10),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            decoration: BoxDecoration(
+              color: AppColors.primaryAccent.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.pin_drop_rounded,
+                  size: 15,
+                  color: AppColors.primaryAccent,
+                ),
+                SizedBox(width: 4),
+                Text(
+                  'Peta',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primaryAccent,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

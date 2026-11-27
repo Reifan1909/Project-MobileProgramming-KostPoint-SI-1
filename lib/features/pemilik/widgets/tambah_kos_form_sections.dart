@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/dummy_data.dart';
+import '../../../shared/widgets/campus_search_screen.dart';
 import '../../../shared/widgets/kos_image_viewer.dart';
 import '../../../shared/widgets/map_picker_dialog.dart';
 
@@ -204,6 +205,7 @@ class KosMapLocationSection extends StatelessWidget {
           _MapPickerButtonCard(
             latitude: latitude,
             longitude: longitude,
+            onSearchCampus: () => _openCampusThenMapPicker(context),
             onOpenMap: () => _openMapPicker(context),
           ),
           const SizedBox(height: 14),
@@ -241,31 +243,65 @@ class KosMapLocationSection extends StatelessWidget {
     );
   }
 
-  Future<void> _openMapPicker(BuildContext context) async {
-    final currentTarget = DestinationTarget(
-      id: 'kos_pin_${DateTime.now().millisecondsSinceEpoch}',
-      name: addressController.text.isNotEmpty ? addressController.text : 'Lokasi Kos',
-      address: addressController.text,
-      city: districtController.text.isNotEmpty ? districtController.text : 'Kota Padang',
-      latitude: latitude,
-      longitude: longitude,
+  Future<void> _openCampusThenMapPicker(BuildContext context) async {
+    final currentTarget = _buildCurrentTarget();
+    final selectedCampus = await CampusSearchScreen.show(
+      context,
+      currentTarget: currentTarget,
+      showPickOnMapOption: true,
+      searchHint: 'Cari kampus terdekat dari kos Anda...',
     );
+    if (selectedCampus == null || !context.mounted) return;
 
-    final result = await MapPickerDialog.show(context, initialTarget: currentTarget);
+    final confirmed = await MapPickerDialog.show(
+      context,
+      initialTarget: selectedCampus,
+      title: 'Tempatkan Titik Lokasi Kos',
+      searchHint: 'Cari kampus terdekat (cth: UGM, ITB, UPI...)',
+    );
+    if (confirmed != null) {
+      onLocationPicked(confirmed);
+    }
+  }
+
+  Future<void> _openMapPicker(BuildContext context) async {
+    final result = await MapPickerDialog.show(
+      context,
+      initialTarget: _buildCurrentTarget(),
+      title: 'Tempatkan Titik Lokasi Kos',
+      searchHint: 'Cari kampus terdekat (cth: UGM, ITB, UPI...)',
+    );
     if (result != null) {
       onLocationPicked(result);
     }
+  }
+
+  DestinationTarget _buildCurrentTarget() {
+    return DestinationTarget(
+      id: 'kos_pin_${DateTime.now().millisecondsSinceEpoch}',
+      name: addressController.text.isNotEmpty
+          ? addressController.text
+          : 'Lokasi Kos',
+      address: addressController.text,
+      city: districtController.text.isNotEmpty
+          ? districtController.text
+          : 'Kota Padang',
+      latitude: latitude,
+      longitude: longitude,
+    );
   }
 }
 
 class _MapPickerButtonCard extends StatelessWidget {
   final double latitude;
   final double longitude;
+  final VoidCallback onSearchCampus;
   final VoidCallback onOpenMap;
 
   const _MapPickerButtonCard({
     required this.latitude,
     required this.longitude,
+    required this.onSearchCampus,
     required this.onOpenMap,
   });
 
@@ -280,6 +316,46 @@ class _MapPickerButtonCard extends StatelessWidget {
       ),
       child: Column(
         children: [
+          InkWell(
+            onTap: onSearchCampus,
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: AppColors.cardSurface,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppColors.surfaceBorderSoft),
+              ),
+              child: const Row(
+                children: [
+                  Icon(
+                    Icons.search_rounded,
+                    size: 18,
+                    color: AppColors.primaryAccent,
+                  ),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Cari kampus terdekat untuk arahkan peta...',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.textSecondaryMuted,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 18,
+                    color: AppColors.textSecondaryMuted,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
           Row(
             children: [
               Container(

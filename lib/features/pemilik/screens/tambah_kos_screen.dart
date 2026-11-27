@@ -28,8 +28,8 @@ class _TambahKosScreenState extends State<TambahKosScreen> {
   final _phoneController = TextEditingController();
 
   String _selectedType = 'Putra';
-  double _latitude = -0.965874;
-  double _longitude = 100.399587;
+  double _latitude = -0.959229;
+  double _longitude = 100.396351;
   int _totalRooms = 10;
   int _remainingRooms = 4;
   List<String> _photoUrls = [];

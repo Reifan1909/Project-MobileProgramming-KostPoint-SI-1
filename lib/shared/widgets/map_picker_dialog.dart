@@ -1,29 +1,41 @@
 import 'package:flutter/material.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/dummy_data.dart';
+import '../../core/constants/indonesian_campuses_data.dart';
+import '../../core/services/campus_search_service.dart';
+import 'campus_search_screen.dart';
 import 'map_style_helper.dart';
 
 /// Halaman Penuh Penandaan & Pemilihan Titik Lokasi Peta (Center-Pinned Map Picker ala Gojek/Grab).
-/// Dilengkapi Live Autocomplete Pencarian Universitas dan Google Maps nyata.
+/// Dilengkapi Pencarian Seluruh Kampus di Indonesia dan Google Maps nyata.
 class MapPickerDialog extends StatefulWidget {
   final DestinationTarget initialTarget;
+  final String title;
+  final String searchHint;
 
   const MapPickerDialog({
     super.key,
     required this.initialTarget,
+    this.title = 'Pilih Titik di Peta',
+    this.searchHint = 'Cari kampus di Indonesia (cth: UGM, ITB, UPI...)',
   });
 
   /// Membuka pemilih peta sebagai halaman penuh agar gesture geser peta bekerja optimal tanpa terpotong
   static Future<DestinationTarget?> show(
     BuildContext context, {
     required DestinationTarget initialTarget,
+    String title = 'Pilih Titik di Peta',
+    String searchHint = 'Cari kampus di Indonesia (cth: UGM, ITB, UPI...)',
   }) {
     return Navigator.push<DestinationTarget>(
       context,
       MaterialPageRoute(
-        builder: (_) => MapPickerDialog(initialTarget: initialTarget),
+        builder: (_) => MapPickerDialog(
+          initialTarget: initialTarget,
+          title: title,
+          searchHint: searchHint,
+        ),
       ),
     );
   }
@@ -42,6 +54,7 @@ class _MapPickerDialogState extends State<MapPickerDialog> {
   bool _isLoadingGps = false;
   AppMapStyle _mapStyle = AppMapStyle.normal;
   LatLng? _programmaticTarget;
+  int _reverseGeocodeSeq = 0;
 
   @override
   void initState() {
@@ -51,6 +64,7 @@ class _MapPickerDialogState extends State<MapPickerDialog> {
     _locationName = widget.initialTarget.name;
     _locationAddress = widget.initialTarget.address;
     _selectedCity = widget.initialTarget.city;
+    _programmaticTarget = LatLng(_latitude, _longitude);
   }
 
   @override
@@ -70,45 +84,22 @@ class _MapPickerDialogState extends State<MapPickerDialog> {
   Future<void> _fetchCurrentGps() async {
     setState(() => _isLoadingGps = true);
     try {
-      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
-      if (!serviceEnabled) {
-        if (!mounted) return;
-        _showToast('Layanan lokasi (GPS) perangkat belum aktif.');
-        return;
-      }
-
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-        if (permission == LocationPermission.denied) {
-          if (!mounted) return;
-          _showToast('Izin akses lokasi ditolak.');
-          return;
-        }
-      }
-
-      if (permission == LocationPermission.deniedForever) {
-        if (!mounted) return;
-        _showToast('Izin lokasi ditolak permanen pada pengaturan perangkat.');
-        return;
-      }
-
-      final pos = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
-      );
-
+      final target = await CampusSearchService.getCurrentGpsTarget();
+      if (!mounted) return;
+      _reverseGeocodeSeq++;
       setState(() {
-        _latitude = pos.latitude;
-        _longitude = pos.longitude;
-        _locationName = 'Lokasi GPS Saya';
-        _locationAddress = 'Berdasarkan sensor GPS perangkat aktif';
-        _selectedCity = 'Lokasi Terkini';
+        _latitude = target.latitude;
+        _longitude = target.longitude;
+        _locationName = target.name;
+        _locationAddress = target.address;
+        _selectedCity = target.city;
       });
-
       await _animateMapTo(_latitude, _longitude, 16.0);
       if (mounted) _showToast('Mengarahkan ke koordinat GPS terkini!');
     } catch (e) {
-      if (mounted) _showToast('Gagal memuat GPS: $e');
+      if (mounted) {
+        _showToast(e.toString().replaceFirst('Exception: ', ''));
+      }
     } finally {
       if (mounted) setState(() => _isLoadingGps = false);
     }
@@ -130,25 +121,49 @@ class _MapPickerDialogState extends State<MapPickerDialog> {
     Navigator.pop(context, result);
   }
 
-  void _onCenterSettled(LatLng center) {
+  Future<void> _onCenterSettled(LatLng center) async {
     final target = _programmaticTarget;
     if (target != null) {
       final isNearTarget =
-          (center.latitude - target.latitude).abs() < 0.0002 &&
-          (center.longitude - target.longitude).abs() < 0.0002;
+          (center.latitude - target.latitude).abs() < 0.0005 &&
+          (center.longitude - target.longitude).abs() < 0.0005;
       _programmaticTarget = null;
       if (isNearTarget) return;
     }
 
+    final movedSignificantly =
+        (center.latitude - _latitude).abs() > 0.00015 ||
+        (center.longitude - _longitude).abs() > 0.00015;
+    if (!movedSignificantly) return;
+
+    final seq = ++_reverseGeocodeSeq;
     setState(() {
       _latitude = center.latitude;
       _longitude = center.longitude;
       _locationAddress =
           'Koordinat: ${_latitude.toStringAsFixed(5)}, ${_longitude.toStringAsFixed(5)}';
     });
+
+    final resolved = await CampusSearchService.reverseGeocode(
+      center.latitude,
+      center.longitude,
+    );
+    if (!mounted || seq != _reverseGeocodeSeq || resolved == null) return;
+    setState(() {
+      _locationName = resolved.name;
+      _locationAddress = resolved.address;
+      _selectedCity = resolved.city;
+    });
+  }
+
+  Future<void> _selectChipDestination(DestinationTarget dest) async {
+    final resolved = await CampusSearchService.resolveWithGoogleMaps(dest);
+    if (!mounted) return;
+    _moveToDestination(resolved);
   }
 
   void _moveToDestination(DestinationTarget dest) {
+    _reverseGeocodeSeq++;
     setState(() {
       _latitude = dest.latitude;
       _longitude = dest.longitude;
@@ -160,12 +175,32 @@ class _MapPickerDialogState extends State<MapPickerDialog> {
     _showToast('Peta dipindahkan ke: ${dest.name}');
   }
 
+  Future<void> _openCampusSearch() async {
+    final current = DestinationTarget(
+      id: 'current',
+      name: _locationName,
+      address: _locationAddress,
+      city: _selectedCity,
+      latitude: _latitude,
+      longitude: _longitude,
+    );
+    final selected = await CampusSearchScreen.show(
+      context,
+      currentTarget: current,
+      showPickOnMapOption: false,
+      searchHint: widget.searchHint,
+    );
+    if (selected != null && mounted) {
+      _moveToDestination(selected);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.backgroundColor,
       appBar: AppBar(
-        title: const Text('Pilih Titik di Peta'),
+        title: Text(widget.title),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_rounded),
           onPressed: () => Navigator.pop(context),
@@ -182,7 +217,6 @@ class _MapPickerDialogState extends State<MapPickerDialog> {
               latitude: _latitude,
               longitude: _longitude,
               locationName: _locationName,
-              onUserDragStarted: () => _programmaticTarget = null,
               onCenterSettled: _onCenterSettled,
               onGpsPressed: _fetchCurrentGps,
               isLoadingGps: _isLoadingGps,
@@ -195,9 +229,13 @@ class _MapPickerDialogState extends State<MapPickerDialog> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _MapSearchBarWithSuggestions(onSelectedDestination: _moveToDestination),
+                _MapSearchButtonBar(
+                  activeLocationName: _locationName,
+                  hintText: widget.searchHint,
+                  onTap: _openCampusSearch,
+                ),
                 const SizedBox(height: 8),
-                _CityPresetChips(onSelect: _moveToDestination),
+                _CityPresetChips(onSelect: _selectChipDestination),
               ],
             ),
           ),
@@ -222,201 +260,83 @@ class _MapPickerDialogState extends State<MapPickerDialog> {
   }
 }
 
-/// Search bar cerdas dengan Live Autocomplete Suggestions
-class _MapSearchBarWithSuggestions extends StatefulWidget {
-  final ValueChanged<DestinationTarget> onSelectedDestination;
+/// Tombol bar pencarian di atas peta yang membuka layar pencarian kampus seluruh Indonesia.
+class _MapSearchButtonBar extends StatelessWidget {
+  final String activeLocationName;
+  final String hintText;
+  final VoidCallback onTap;
 
-  const _MapSearchBarWithSuggestions({
-    required this.onSelectedDestination,
+  const _MapSearchButtonBar({
+    required this.activeLocationName,
+    required this.hintText,
+    required this.onTap,
   });
-
-  @override
-  State<_MapSearchBarWithSuggestions> createState() =>
-      _MapSearchBarWithSuggestionsState();
-}
-
-class _MapSearchBarWithSuggestionsState
-    extends State<_MapSearchBarWithSuggestions> {
-  final TextEditingController _controller = TextEditingController();
-  final FocusNode _focusNode = FocusNode();
-  List<DestinationTarget> _suggestions = [];
-  bool _isFocused = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _focusNode.addListener(() {
-      setState(() => _isFocused = _focusNode.hasFocus);
-    });
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    _focusNode.dispose();
-    super.dispose();
-  }
-
-  void _onSearchChanged(String query) {
-    if (query.trim().isEmpty) {
-      setState(() => _suggestions = []);
-      return;
-    }
-
-    final q = query.toLowerCase().trim();
-    final results = DummyData.popularDestinations.where((d) {
-      return d.name.toLowerCase().contains(q) ||
-          d.city.toLowerCase().contains(q) ||
-          d.address.toLowerCase().contains(q);
-    }).toList();
-
-    setState(() => _suggestions = results);
-  }
-
-  void _selectDestination(DestinationTarget dest) {
-    _controller.text = dest.name;
-    setState(() => _suggestions = []);
-    _focusNode.unfocus();
-    widget.onSelectedDestination(dest);
-  }
 
   @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Material(
-            elevation: 4,
-            borderRadius: BorderRadius.circular(14),
-            color: AppColors.cardSurface,
-            child: TextField(
-              controller: _controller,
-              focusNode: _focusNode,
-              onChanged: _onSearchChanged,
-              decoration: InputDecoration(
-                hintText: 'Cari universitas (UPI, UNAND, ITB, UI, UGM...)',
-                prefixIcon: const Icon(
+      child: Material(
+        elevation: 4,
+        borderRadius: BorderRadius.circular(14),
+        color: AppColors.cardSurface,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(14),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.surfaceBorderSoft),
+            ),
+            child: Row(
+              children: [
+                const Icon(
                   Icons.search_rounded,
                   color: AppColors.primaryAccent,
+                  size: 20,
                 ),
-                suffixIcon: _controller.text.isNotEmpty
-                    ? IconButton(
-                        icon: const Icon(Icons.clear_rounded, size: 18),
-                        onPressed: () {
-                          _controller.clear();
-                          _onSearchChanged('');
-                        },
-                      )
-                    : null,
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                isDense: true,
-                filled: true,
-                fillColor: AppColors.cardSurface,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide.none,
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    activeLocationName.isNotEmpty
+                        ? activeLocationName
+                        : hintText,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-              ),
-              onSubmitted: (_) {
-                if (_suggestions.isNotEmpty) {
-                  _selectDestination(_suggestions.first);
-                }
-              },
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryAccent.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Text(
+                    'Cari Kampus',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primaryAccent,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-          if (_suggestions.isNotEmpty && _isFocused) ...[
-            const SizedBox(height: 6),
-            _SuggestionListCard(
-              suggestions: _suggestions,
-              onSelect: _selectDestination,
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _SuggestionListCard extends StatelessWidget {
-  final List<DestinationTarget> suggestions;
-  final ValueChanged<DestinationTarget> onSelect;
-
-  const _SuggestionListCard({
-    required this.suggestions,
-    required this.onSelect,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      elevation: 8,
-      borderRadius: BorderRadius.circular(14),
-      color: AppColors.cardSurface,
-      child: Container(
-        constraints: const BoxConstraints(maxHeight: 220),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AppColors.surfaceBorderSoft),
-        ),
-        child: ListView.separated(
-          shrinkWrap: true,
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          itemCount: suggestions.length,
-          separatorBuilder: (_, _) =>
-              const Divider(height: 1, color: AppColors.surfaceBorderSoft),
-          itemBuilder: (_, index) {
-            final item = suggestions[index];
-            return ListTile(
-              dense: true,
-              leading: Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: AppColors.primaryAccent.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Icon(
-                  Icons.school_rounded,
-                  size: 18,
-                  color: AppColors.primaryAccent,
-                ),
-              ),
-              title: Text(
-                item.name,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              subtitle: Text(
-                '${item.address} • ${item.city}',
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: AppColors.textSecondaryMuted,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              trailing: const Icon(
-                Icons.arrow_forward_ios_rounded,
-                size: 12,
-                color: AppColors.textSecondaryMuted,
-              ),
-              onTap: () => onSelect(item),
-            );
-          },
         ),
       ),
     );
   }
 }
 
-/// Chip pilihan kampus & kota beragam di seluruh Indonesia
+/// Chip pilihan kampus populer di seluruh Indonesia
 class _CityPresetChips extends StatelessWidget {
   final ValueChanged<DestinationTarget> onSelect;
 
@@ -424,24 +344,23 @@ class _CityPresetChips extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final popular = IndonesianCampusesData.popularCampuses;
     return SizedBox(
       height: 38,
       child: ListView.separated(
         padding: const EdgeInsets.symmetric(horizontal: 16),
         scrollDirection: Axis.horizontal,
-        itemCount: DummyData.popularDestinations.length,
+        itemCount: popular.length,
         separatorBuilder: (_, _) => const SizedBox(width: 8),
         itemBuilder: (_, index) {
-          final item = DummyData.popularDestinations[index];
-          final cleanName = item.name.split(' (').first;
-
+          final entry = popular[index];
           return ActionChip(
             avatar: const Icon(
               Icons.school_rounded,
               size: 14,
               color: AppColors.primaryAccent,
             ),
-            label: Text('$cleanName (${item.city})'),
+            label: Text('${entry.shortLabel} (${entry.cityGroup})'),
             backgroundColor: AppColors.cardSurface,
             side: const BorderSide(color: AppColors.surfaceBorderSoft),
             elevation: 2,
@@ -453,7 +372,7 @@ class _CityPresetChips extends StatelessWidget {
               fontWeight: FontWeight.w600,
               color: AppColors.textPrimary,
             ),
-            onPressed: () => onSelect(item),
+            onPressed: () => onSelect(entry.target),
           );
         },
       ),
@@ -470,7 +389,6 @@ class _GoogleCenterPinMapPicker extends StatefulWidget {
   final double latitude;
   final double longitude;
   final String locationName;
-  final VoidCallback onUserDragStarted;
   final ValueChanged<LatLng> onCenterSettled;
   final VoidCallback onGpsPressed;
   final bool isLoadingGps;
@@ -483,7 +401,6 @@ class _GoogleCenterPinMapPicker extends StatefulWidget {
     required this.latitude,
     required this.longitude,
     required this.locationName,
-    required this.onUserDragStarted,
     required this.onCenterSettled,
     required this.onGpsPressed,
     required this.isLoadingGps,
@@ -519,7 +436,6 @@ class _GoogleCenterPinMapPickerState extends State<_GoogleCenterPinMapPicker> {
           myLocationButtonEnabled: false,
           zoomControlsEnabled: false,
           onMapCreated: widget.onMapCreated,
-          onCameraMoveStarted: widget.onUserDragStarted,
           onCameraMove: (pos) => _lastCameraCenter = pos.target,
           onCameraIdle: () => widget.onCenterSettled(_lastCameraCenter),
         ),

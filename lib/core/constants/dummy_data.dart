@@ -45,8 +45,8 @@ class DummyData {
     name: 'Universitas Putra Indonesia "YPTK" Padang',
     address: 'Jl. Raya Lubuk Begalung, Kec. Lubuk Begalung',
     city: 'Kota Padang',
-    latitude: -0.965874,
-    longitude: 100.399587,
+    latitude: -0.959229,
+    longitude: 100.396351,
   );
 
   /// Pilihan Titik Tujuan Populer di Berbagai Kampus & Kota di Indonesia

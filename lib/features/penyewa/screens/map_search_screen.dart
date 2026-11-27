@@ -5,6 +5,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/dummy_data.dart';
 import '../../../core/utils/distance_calculator.dart';
 import '../../../shared/models/kos_model.dart';
+import '../../../shared/widgets/campus_search_screen.dart';
 import '../../../shared/widgets/kos_image_viewer.dart';
 import '../../../shared/widgets/map_picker_dialog.dart';
 import '../../../shared/widgets/map_style_helper.dart';
@@ -23,7 +24,7 @@ class MapSearchScreen extends StatefulWidget {
 class _MapSearchScreenState extends State<MapSearchScreen> {
   GoogleMapController? _mapController;
   KosModel? _selectedKos;
-  String? _lastDestinationId;
+  String? _lastDestinationSignature;
   AppMapStyle _mapStyle = AppMapStyle.normal;
   Map<String, BitmapDescriptor> _markerIcons = {};
   String _lastMarkerSignature = '';
@@ -35,8 +36,10 @@ class _MapSearchScreenState extends State<MapSearchScreen> {
   }
 
   void _checkDestinationUpdate(DestinationTarget destination) {
-    if (_lastDestinationId != destination.id) {
-      _lastDestinationId = destination.id;
+    final signature =
+        '${destination.id}|${destination.latitude.toStringAsFixed(6)}|${destination.longitude.toStringAsFixed(6)}';
+    if (_lastDestinationSignature != signature) {
+      _lastDestinationSignature = signature;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
           _mapController?.animateCamera(
@@ -94,7 +97,15 @@ class _MapSearchScreenState extends State<MapSearchScreen> {
             kosList: kosList,
             selectedKos: _selectedKos,
             markerIcons: _markerIcons,
-            onMapCreated: (controller) => _mapController = controller,
+            onMapCreated: (controller) {
+              _mapController = controller;
+              controller.moveCamera(
+                CameraUpdate.newLatLngZoom(
+                  LatLng(destination.latitude, destination.longitude),
+                  14.8,
+                ),
+              );
+            },
             onSelectKos: (kos) {
               setState(() => _selectedKos = kos);
               _mapController?.animateCamera(
@@ -111,6 +122,7 @@ class _MapSearchScreenState extends State<MapSearchScreen> {
             right: 16,
             child: _LocationStatusCard(
               destination: destination,
+              onTapSearch: () => _openCampusSearch(destination),
               onTapChange: () => _openMapPicker(destination),
             ),
           ),
@@ -138,6 +150,17 @@ class _MapSearchScreenState extends State<MapSearchScreen> {
         ],
       ),
     );
+  }
+
+  Future<void> _openCampusSearch(DestinationTarget current) async {
+    final result = await CampusSearchScreen.show(
+      context,
+      currentTarget: current,
+      showPickOnMapOption: true,
+    );
+    if (result != null && mounted) {
+      context.read<KatalogProvider>().updateDestination(result);
+    }
   }
 
   Future<void> _openMapPicker(DestinationTarget current) async {
@@ -183,20 +206,22 @@ class _MapAppBar extends StatelessWidget implements PreferredSizeWidget {
   }
 }
 
-/// Kartu status informasi titik tujuan aktif di bagian atas peta
+/// Kartu status & tombol pencarian kampus di bagian atas peta
 class _LocationStatusCard extends StatelessWidget {
   final DestinationTarget destination;
+  final VoidCallback onTapSearch;
   final VoidCallback onTapChange;
 
   const _LocationStatusCard({
     required this.destination,
+    required this.onTapSearch,
     required this.onTapChange,
   });
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
         color: AppColors.cardSurface,
         borderRadius: BorderRadius.circular(14),
@@ -211,44 +236,54 @@ class _LocationStatusCard extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Container(
-            padding: const EdgeInsets.all(7),
-            decoration: BoxDecoration(
-              color: AppColors.primaryAccent.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: const Icon(
-              Icons.near_me_rounded,
-              color: AppColors.primaryAccent,
-              size: 18,
-            ),
-          ),
-          const SizedBox(width: 10),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  destination.name,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
+            child: InkWell(
+              onTap: onTapSearch,
+              borderRadius: BorderRadius.circular(10),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(7),
+                    decoration: BoxDecoration(
+                      color: AppColors.primaryAccent.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(
+                      Icons.search_rounded,
+                      color: AppColors.primaryAccent,
+                      size: 18,
+                    ),
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text(
-                  '${destination.city} • Ketuk untuk pindah kota/lokasi',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: AppColors.textSecondaryMuted,
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          destination.name,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          '${destination.city} • Ketuk untuk cari kampus',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppColors.textSecondaryMuted,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           const SizedBox(width: 8),
@@ -260,7 +295,7 @@ class _LocationStatusCard extends StatelessWidget {
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
             child: const Text(
-              'Ganti',
+              'Pin Peta',
               style: TextStyle(
                 fontWeight: FontWeight.w700,
                 color: AppColors.primaryAccent,
