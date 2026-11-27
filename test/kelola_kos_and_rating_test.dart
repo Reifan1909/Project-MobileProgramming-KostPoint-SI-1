@@ -9,7 +9,6 @@ import 'package:kostpoint/features/auth/providers/auth_provider.dart';
 import 'package:kostpoint/features/pemilik/screens/dashboard_pemilik_screen.dart';
 import 'package:kostpoint/features/pemilik/screens/kelola_kos_screen.dart';
 import 'package:kostpoint/features/penyewa/providers/katalog_provider.dart';
-import 'package:kostpoint/features/penyewa/screens/main_navigation_screen.dart';
 import 'package:kostpoint/shared/models/kos_model.dart';
 import 'package:kostpoint/shared/models/user_model.dart';
 import 'package:kostpoint/shared/widgets/kos_card.dart';
@@ -312,17 +311,15 @@ void main() {
             ChangeNotifierProvider.value(value: auth),
             ChangeNotifierProvider.value(value: katalog),
           ],
-          child: const MaterialApp(home: MainNavigationScreen()),
+          child: const MaterialApp(home: DashboardPemilikScreen()),
         ),
       );
       await tester.runAsync(() async {
         await Future<void>.delayed(const Duration(milliseconds: 50));
       });
-      await tester.pump();
-      await tester.runAsync(() async {
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-      });
+      await tester.pumpAndSettle();
 
+      expect(find.text('rewq'), findsOneWidget);
       expect(auth.currentUser?.managedKosIds, contains('kos_legacy_rewq'));
       expect(katalog.getKosById('kos_legacy_rewq')?.ownerId, 'user_reifan');
 

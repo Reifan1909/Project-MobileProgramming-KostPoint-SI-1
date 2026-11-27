@@ -11,6 +11,8 @@ import '../../auth/providers/auth_provider.dart';
 import '../../auth/screens/login_screen.dart';
 import '../../../shared/models/user_model.dart';
 import '../providers/katalog_provider.dart';
+import '../screens/kos_route_map_screen.dart';
+import 'detail_route_map_preview.dart';
 
 /// Bagian 1: Header Info Kos (Nama, Tipe, Alamat, Rating)
 class DetailHeaderInfo extends StatelessWidget {
@@ -168,9 +170,6 @@ class DetailRouteCard extends StatelessWidget {
       endLatitude: destination.latitude,
       endLongitude: destination.longitude,
     );
-    final distText = DistanceCalculator.formatDistance(distKm);
-    final motorMins = DistanceCalculator.estimateMotorbikeMinutes(distKm);
-    final walkMins = DistanceCalculator.estimateWalkingMinutes(distKm);
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -197,69 +196,138 @@ class DetailRouteCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: AppColors.backgroundColor,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.surfaceBorderSoft),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                _TravelMetricItem(
-                  icon: Icons.straighten_rounded,
-                  label: 'Jarak Langsung',
-                  value: distText,
-                ),
-                Container(height: 30, width: 1, color: AppColors.surfaceBorderSoft),
-                _TravelMetricItem(
-                  icon: Icons.two_wheeler_rounded,
-                  label: 'Sepeda Motor',
-                  value: '± $motorMins menit',
-                ),
-                Container(height: 30, width: 1, color: AppColors.surfaceBorderSoft),
-                _TravelMetricItem(
-                  icon: Icons.directions_walk_rounded,
-                  label: 'Jalan Kaki',
-                  value: '± $walkMins menit',
-                ),
-              ],
+          _RouteMetricsBox(distKm: distKm),
+          const SizedBox(height: 12),
+          DetailRouteMapPreview(
+            kos: kos,
+            destination: destination,
+            onOpenFullMap: () => KosRouteMapScreen.show(
+              context,
+              kos: kos,
+              destination: destination,
             ),
           ),
           const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: () => openExternalGoogleMaps(
-                context,
-                latitude: kos.latitude,
-                longitude: kos.longitude,
-              ),
-              style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 11),
-                side: const BorderSide(color: AppColors.primaryAccent),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              icon: const Icon(
-                Icons.directions_rounded,
-                size: 18,
-                color: AppColors.primaryAccent,
-              ),
-              label: const Text(
-                'Buka Rute di Google Maps',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.primaryAccent,
-                ),
-              ),
-            ),
+          _RouteActionButtons(kos: kos, destination: destination),
+        ],
+      ),
+    );
+  }
+}
+
+class _RouteMetricsBox extends StatelessWidget {
+  final double distKm;
+
+  const _RouteMetricsBox({required this.distKm});
+
+  @override
+  Widget build(BuildContext context) {
+    final distText = DistanceCalculator.formatDistance(distKm);
+    final motorMins = DistanceCalculator.estimateMotorbikeMinutes(distKm);
+    final walkMins = DistanceCalculator.estimateWalkingMinutes(distKm);
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.backgroundColor,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.surfaceBorderSoft),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceAround,
+        children: [
+          _TravelMetricItem(
+            icon: Icons.straighten_rounded,
+            label: 'Jarak Langsung',
+            value: distText,
+          ),
+          Container(height: 30, width: 1, color: AppColors.surfaceBorderSoft),
+          _TravelMetricItem(
+            icon: Icons.two_wheeler_rounded,
+            label: 'Sepeda Motor',
+            value: '± $motorMins menit',
+          ),
+          Container(height: 30, width: 1, color: AppColors.surfaceBorderSoft),
+          _TravelMetricItem(
+            icon: Icons.directions_walk_rounded,
+            label: 'Jalan Kaki',
+            value: '± $walkMins menit',
           ),
         ],
       ),
+    );
+  }
+}
+
+class _RouteActionButtons extends StatelessWidget {
+  final KosModel kos;
+  final DestinationTarget destination;
+
+  const _RouteActionButtons({
+    required this.kos,
+    required this.destination,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        SizedBox(
+          width: double.infinity,
+          child: ElevatedButton.icon(
+            onPressed: () => KosRouteMapScreen.show(
+              context,
+              kos: kos,
+              destination: destination,
+            ),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primaryAccent,
+              foregroundColor: AppColors.white,
+              elevation: 0,
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            icon: const Icon(Icons.map_rounded, size: 18),
+            label: const Text(
+              'Lihat Peta & Rute di Aplikasi',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            onPressed: () => openExternalGoogleMaps(
+              context,
+              latitude: kos.latitude,
+              longitude: kos.longitude,
+            ),
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(vertical: 11),
+              side: const BorderSide(color: AppColors.primaryAccent),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            icon: const Icon(
+              Icons.directions_rounded,
+              size: 18,
+              color: AppColors.primaryAccent,
+            ),
+            label: const Text(
+              'Buka Rute di Google Maps',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: AppColors.primaryAccent,
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

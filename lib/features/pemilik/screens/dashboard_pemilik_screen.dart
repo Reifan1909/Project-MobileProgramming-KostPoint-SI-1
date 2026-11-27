@@ -13,11 +13,85 @@ import 'tambah_kos_screen.dart';
 class DashboardPemilikScreen extends StatelessWidget {
   const DashboardPemilikScreen({super.key});
 
+  static bool _isReconciling = false;
+
+  /// Menyelaraskan kos yang sudah tersimpan (termasuk data lama sebelum ownerId ada)
+  /// ke akun pemilik aktif agar tetap tampil setelah aplikasi dimuat ulang.
+  static Future<void> reconcileOwnerKos(
+    AuthProvider auth,
+    KatalogProvider katalog,
+  ) async {
+    if (_isReconciling ||
+        !auth.isInitialized ||
+        !katalog.isInitialized ||
+        !auth.isPemilik ||
+        auth.currentUser == null) {
+      return;
+    }
+
+    final user = auth.currentUser!;
+    final claimedByAnyone = auth.allClaimedKosIds;
+    final normalizedUserPhone = AuthProvider.normalizePhone(user.phone);
+    final idsToAdd = <String>[];
+    final kosToAssignOwner = <String>[];
+
+    for (final kos in katalog.allKos) {
+      if (user.managedKosIds.contains(kos.id)) {
+        if (kos.ownerId.isEmpty) {
+          kosToAssignOwner.add(kos.id);
+        }
+        continue;
+      }
+
+      if (kos.ownerId == user.id) {
+        idsToAdd.add(kos.id);
+        continue;
+      }
+
+      if (kos.ownerId.isEmpty && !claimedByAnyone.contains(kos.id)) {
+        final normalizedKosPhone = AuthProvider.normalizePhone(kos.ownerPhone);
+        final matchesUserPhone = normalizedUserPhone.isNotEmpty &&
+            normalizedKosPhone == normalizedUserPhone;
+        final belongsToOtherPhone = !matchesUserPhone &&
+            auth.matchesAnotherOwnerPhone(
+              kos.ownerPhone,
+              excludeUserId: user.id,
+            );
+        if (!belongsToOtherPhone) {
+          kosToAssignOwner.add(kos.id);
+          idsToAdd.add(kos.id);
+        }
+      }
+    }
+
+    if (idsToAdd.isEmpty && kosToAssignOwner.isEmpty) return;
+
+    _isReconciling = true;
+    try {
+      for (final kosId in kosToAssignOwner) {
+        await katalog.assignOwnerToKos(kosId, user.id);
+      }
+      if (idsToAdd.isNotEmpty) {
+        await auth.addManagedKosList(idsToAdd);
+      }
+    } finally {
+      _isReconciling = false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     final katalog = context.watch<KatalogProvider>();
     final user = auth.currentUser;
+
+    if (auth.isInitialized && katalog.isInitialized && auth.isPemilik) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) {
+          reconcileOwnerKos(auth, katalog);
+        }
+      });
+    }
 
     // Filter kos yang dikelola pemilik ini
     final managedKosList = katalog.allKos.where((k) {

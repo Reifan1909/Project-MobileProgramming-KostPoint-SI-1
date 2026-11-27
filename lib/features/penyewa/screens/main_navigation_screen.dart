@@ -11,77 +11,8 @@ import 'profil_screen.dart';
 
 /// Layar Utama dengan Menu Bar Bawah (Bottom Navigation Bar).
 /// Secara dinamis menyesuaikan menu: Penyewa memiliki 'Favorit', Pemilik memiliki 'Kos Saya'.
-class MainNavigationScreen extends StatefulWidget {
+class MainNavigationScreen extends StatelessWidget {
   const MainNavigationScreen({super.key});
-
-  @override
-  State<MainNavigationScreen> createState() => _MainNavigationScreenState();
-}
-
-class _MainNavigationScreenState extends State<MainNavigationScreen> {
-  bool _isReconciling = false;
-
-  Future<void> _reconcileOwnerKos(
-    AuthProvider auth,
-    KatalogProvider katalog,
-  ) async {
-    if (_isReconciling ||
-        !auth.isInitialized ||
-        !katalog.isInitialized ||
-        !auth.isPemilik ||
-        auth.currentUser == null) {
-      return;
-    }
-
-    final user = auth.currentUser!;
-    final claimedByAnyone = auth.allClaimedKosIds;
-    final normalizedUserPhone = AuthProvider.normalizePhone(user.phone);
-    final idsToAdd = <String>[];
-    final kosToAssignOwner = <String>[];
-
-    for (final kos in katalog.allKos) {
-      if (user.managedKosIds.contains(kos.id)) {
-        if (kos.ownerId.isEmpty) {
-          kosToAssignOwner.add(kos.id);
-        }
-        continue;
-      }
-
-      if (kos.ownerId == user.id) {
-        idsToAdd.add(kos.id);
-        continue;
-      }
-
-      if (kos.ownerId.isEmpty && !claimedByAnyone.contains(kos.id)) {
-        final normalizedKosPhone = AuthProvider.normalizePhone(kos.ownerPhone);
-        final matchesUserPhone = normalizedUserPhone.isNotEmpty &&
-            normalizedKosPhone == normalizedUserPhone;
-        final belongsToOtherPhone = !matchesUserPhone &&
-            auth.matchesAnotherOwnerPhone(
-              kos.ownerPhone,
-              excludeUserId: user.id,
-            );
-        if (!belongsToOtherPhone) {
-          kosToAssignOwner.add(kos.id);
-          idsToAdd.add(kos.id);
-        }
-      }
-    }
-
-    if (idsToAdd.isEmpty && kosToAssignOwner.isEmpty) return;
-
-    _isReconciling = true;
-    try {
-      for (final kosId in kosToAssignOwner) {
-        await katalog.assignOwnerToKos(kosId, user.id);
-      }
-      if (idsToAdd.isNotEmpty) {
-        await auth.addManagedKosList(idsToAdd);
-      }
-    } finally {
-      _isReconciling = false;
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -92,8 +23,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 
     if (auth.isInitialized && provider.isInitialized && isOwner) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          _reconcileOwnerKos(auth, provider);
+        if (context.mounted) {
+          DashboardPemilikScreen.reconcileOwnerKos(auth, provider);
         }
       });
     }
