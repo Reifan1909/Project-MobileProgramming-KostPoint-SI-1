@@ -5,10 +5,11 @@ import '../../../shared/models/kos_model.dart';
 import '../../../shared/widgets/kos_image_viewer.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../penyewa/providers/katalog_provider.dart';
+import 'kelola_kos_screen.dart';
 import 'tambah_kos_screen.dart';
 
 /// Dashboard Khusus Pemilik Kos (Section 1 & 3.A Panduan).
-/// Mengelola ketersediaan kamar secara real-time, melihat status Pro, dan menentukan titik koordinat peta.
+/// Mengelola daftar properti kos, membuka menu Kelola Kos terpilih, serta memantau ringkasan kamar.
 class DashboardPemilikScreen extends StatelessWidget {
   const DashboardPemilikScreen({super.key});
 
@@ -20,10 +21,8 @@ class DashboardPemilikScreen extends StatelessWidget {
 
     // Filter kos yang dikelola pemilik ini
     final managedKosList = katalog.allKos.where((k) {
-      if (user != null && user.managedKosIds.isNotEmpty) {
-        return user.managedKosIds.contains(k.id);
-      }
-      return false;
+      if (user == null) return false;
+      return user.managedKosIds.contains(k.id) || k.ownerId == user.id;
     }).toList();
 
     return Scaffold(
@@ -292,100 +291,163 @@ class _ManagedKosItemCard extends StatelessWidget {
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: AppColors.cardSurface,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppColors.surfaceBorderSoft),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: KosImageViewer(
-                  imagePath: kos.imageUrl,
-                  width: 64,
-                  height: 64,
-                  fit: BoxFit.cover,
-                ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => KelolaKosScreen(kosId: kos.id),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+            );
+          },
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
-                    Text(
-                      kos.name,
-                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: KosImageViewer(
+                        imagePath: kos.imageUrl,
+                        width: 64,
+                        height: 64,
+                        fit: BoxFit.cover,
+                      ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${kos.type} • ${kos.district}',
-                      style: const TextStyle(fontSize: 11, color: AppColors.textSecondaryMuted),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            kos.name,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textPrimary,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${kos.type} • ${kos.district}',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: AppColors.textSecondaryMuted,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            kos.formattedPrice,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.primaryAccent,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      kos.formattedPrice,
-                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.primaryAccent),
+                    IconButton(
+                      icon: const Icon(
+                        Icons.delete_outline_rounded,
+                        color: AppColors.danger,
+                        size: 20,
+                      ),
+                      tooltip: 'Hapus Kos',
+                      onPressed: () => _confirmDeleteKos(context, kos, katalog, auth),
                     ),
                   ],
                 ),
-              ),
-              IconButton(
-                icon: const Icon(Icons.delete_outline_rounded, color: AppColors.danger, size: 20),
-                tooltip: 'Hapus Kos',
-                onPressed: () => _confirmDeleteKos(context, kos, katalog, auth),
-              ),
-            ],
+                const SizedBox(height: 12),
+                const Divider(height: 1, color: AppColors.surfaceBorderSoft),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: kos.remainingRooms > 0
+                            ? AppColors.primaryAccent.withValues(alpha: 0.12)
+                            : AppColors.danger.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        '${kos.remainingRooms} dari ${kos.totalRooms} Kamar Kosong',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: kos.remainingRooms > 0
+                              ? AppColors.primaryAccent
+                              : AppColors.danger,
+                        ),
+                      ),
+                    ),
+                    if (kos.hasRating) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: Colors.amber.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.star_rounded, size: 13, color: Colors.amber),
+                            const SizedBox(width: 3),
+                            Text(
+                              '${kos.rating.toStringAsFixed(1)} (${kos.reviewCount})',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    const Spacer(),
+                    const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Kelola Kos',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.primaryAccent,
+                          ),
+                        ),
+                        SizedBox(width: 2),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 18,
+                          color: AppColors.primaryAccent,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 12),
-          const Divider(height: 1, color: AppColors.surfaceBorderSoft),
-          const SizedBox(height: 10),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Ketersediaan Kamar:', style: TextStyle(fontSize: 11, color: AppColors.textSecondaryMuted)),
-                  Text(
-                    '${kos.remainingRooms} dari ${kos.totalRooms} Kamar Kosong',
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
-                  ),
-                ],
-              ),
-              Row(
-                children: [
-                  IconButton.filledTonal(
-                    icon: const Icon(Icons.remove_rounded, size: 16),
-                    onPressed: kos.remainingRooms > 0
-                        ? () => katalog.updateRoomAvailability(kos.id, kos.remainingRooms - 1)
-                        : null,
-                    tooltip: 'Kurangi kamar kosong',
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    '${kos.remainingRooms}',
-                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
-                  ),
-                  const SizedBox(width: 6),
-                  IconButton.filledTonal(
-                    icon: const Icon(Icons.add_rounded, size: 16),
-                    onPressed: kos.remainingRooms < kos.totalRooms
-                        ? () => katalog.updateRoomAvailability(kos.id, kos.remainingRooms + 1)
-                        : null,
-                    tooltip: 'Tambah kamar kosong',
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -403,13 +465,15 @@ class _ManagedKosItemCard extends StatelessWidget {
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.danger, foregroundColor: AppColors.white),
-            onPressed: () {
+            onPressed: () async {
               Navigator.pop(ctx);
-              katalog.deleteKos(kos.id);
-              auth.removeManagedKos(kos.id);
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('Kos "${kos.name}" berhasil dihapus.')),
-              );
+              await katalog.deleteKos(kos.id);
+              await auth.removeManagedKos(kos.id);
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('Kos "${kos.name}" berhasil dihapus.')),
+                );
+              }
             },
             child: const Text('Hapus'),
           ),

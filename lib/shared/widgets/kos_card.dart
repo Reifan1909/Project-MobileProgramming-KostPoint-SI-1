@@ -136,21 +136,23 @@ class _KosInformation extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              const SizedBox(width: 8),
-              Row(
-                children: [
-                  const Icon(Icons.star_rounded, size: 18, color: AppColors.premiumGold),
-                  const SizedBox(width: 3),
-                  Text(
-                    kos.rating.toStringAsFixed(1),
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13,
-                      color: AppColors.textPrimary,
+              if (kos.hasRating) ...[
+                const SizedBox(width: 8),
+                Row(
+                  children: [
+                    const Icon(Icons.star_rounded, size: 18, color: AppColors.premiumGold),
+                    const SizedBox(width: 3),
+                    Text(
+                      kos.rating.toStringAsFixed(1),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                        color: AppColors.textPrimary,
+                      ),
                     ),
-                  ),
-                ],
-              ),
+                  ],
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 6),

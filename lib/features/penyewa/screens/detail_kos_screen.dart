@@ -27,7 +27,8 @@ class DetailKosScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     final katalog = context.watch<KatalogProvider>();
-    final isBookmarked = katalog.bookmarkedKosIds.contains(kos.id);
+    final liveKos = katalog.getKosById(kos.id) ?? kos;
+    final isBookmarked = katalog.bookmarkedKosIds.contains(liveKos.id);
 
     return Scaffold(
       backgroundColor: AppColors.backgroundColor,
@@ -53,7 +54,7 @@ class DetailKosScreen extends StatelessWidget {
                     color: isBookmarked ? AppColors.primaryAccent : AppColors.textPrimary,
                   ),
                   onPressed: () {
-                    katalog.toggleBookmark(kos.id);
+                    katalog.toggleBookmark(liveKos.id);
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         content: Text(isBookmarked ? 'Dihapus dari Favorit' : 'Disimpan ke Favorit'),
@@ -67,9 +68,9 @@ class DetailKosScreen extends StatelessWidget {
             ],
             flexibleSpace: FlexibleSpaceBar(
               background: _DetailMediaCarousel(
-                images: kos.allImages,
-                videos: kos.videos,
-                kosName: kos.name,
+                images: liveKos.allImages,
+                videos: liveKos.videos,
+                kosName: liveKos.name,
               ),
             ),
           ),
@@ -77,22 +78,22 @@ class DetailKosScreen extends StatelessWidget {
             padding: const EdgeInsets.all(16),
             sliver: SliverList(
               delegate: SliverChildListDelegate([
-                DetailHeaderInfo(kos: kos),
+                DetailHeaderInfo(kos: liveKos),
                 const SizedBox(height: 14),
-                DetailRouteCard(kos: kos, destination: destination),
+                DetailRouteCard(kos: liveKos, destination: destination),
                 const SizedBox(height: 14),
-                DetailFacilitiesCard(facilities: kos.facilities),
+                DetailFacilitiesCard(facilities: liveKos.facilities),
                 const SizedBox(height: 14),
-                DetailDescriptionCard(description: kos.description),
+                DetailDescriptionCard(description: liveKos.description),
                 const SizedBox(height: 14),
-                DetailRatingSection(kos: kos),
+                DetailRatingSection(kos: liveKos),
                 const SizedBox(height: 24),
               ]),
             ),
           ),
         ],
       ),
-      bottomNavigationBar: DetailBottomActionBar(kos: kos, auth: auth),
+      bottomNavigationBar: DetailBottomActionBar(kos: liveKos, auth: auth),
     );
   }
 }

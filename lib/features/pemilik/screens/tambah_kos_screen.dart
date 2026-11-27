@@ -86,7 +86,7 @@ class _TambahKosScreenState extends State<TambahKosScreen> {
     );
   }
 
-  void _submitForm() {
+  Future<void> _submitForm() async {
     if (!_formKey.currentState!.validate()) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -109,9 +109,12 @@ class _TambahKosScreenState extends State<TambahKosScreen> {
 
     final priceCleaned = double.tryParse(_priceController.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
     final newKosId = 'kos_${DateTime.now().millisecondsSinceEpoch}';
+    final auth = context.read<AuthProvider>();
+    final katalog = context.read<KatalogProvider>();
 
     final newKos = KosModel(
       id: newKosId,
+      ownerId: auth.currentUser?.id ?? '',
       name: _nameController.text.trim(),
       address: _addressController.text.trim(),
       district: _districtController.text.trim(),
@@ -126,8 +129,9 @@ class _TambahKosScreenState extends State<TambahKosScreen> {
       remainingRooms: _remainingRooms,
       totalRooms: _totalRooms,
       facilities: _selectedFacilities,
-      rating: 5.0,
+      rating: 0.0,
       reviewCount: 0,
+      reviews: const [],
       isPremium: false,
       ownerPhone: _phoneController.text.trim(),
       description: _descriptionController.text.trim().isNotEmpty
@@ -135,9 +139,10 @@ class _TambahKosScreenState extends State<TambahKosScreen> {
           : 'Kos modern dan nyaman dengan lokasi strategis, fasilitas lengkap, dan lingkungan asri.',
     );
 
-    context.read<KatalogProvider>().addKos(newKos);
-    context.read<AuthProvider>().addManagedKos(newKosId);
+    await katalog.addKos(newKos);
+    await auth.addManagedKos(newKosId);
 
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text('Selamat! "${newKos.name}" berhasil didaftarkan ke Kost Point.'),

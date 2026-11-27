@@ -10,6 +10,7 @@ import '../../../shared/widgets/map_style_helper.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../auth/screens/login_screen.dart';
 import '../../../shared/models/user_model.dart';
+import '../providers/katalog_provider.dart';
 
 /// Bagian 1: Header Info Kos (Nama, Tipe, Alamat, Rating)
 class DetailHeaderInfo extends StatelessWidget {
@@ -59,22 +60,24 @@ class DetailHeaderInfo extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              const Icon(Icons.star_rounded, color: Colors.amber, size: 20),
-              const SizedBox(width: 4),
-              Text(
-                '${kos.rating}',
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
-              ),
-              const SizedBox(width: 4),
-              Text(
-                '(${kos.reviewCount} ulasan penyewa)',
-                style: const TextStyle(fontSize: 12, color: AppColors.textSecondaryMuted),
-              ),
-            ],
-          ),
+          if (kos.hasRating) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                const Icon(Icons.star_rounded, color: Colors.amber, size: 20),
+                const SizedBox(width: 4),
+                Text(
+                  kos.rating.toStringAsFixed(1),
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  '(${kos.reviewCount} ulasan penyewa)',
+                  style: const TextStyle(fontSize: 12, color: AppColors.textSecondaryMuted),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -414,12 +417,31 @@ class _DetailRatingSectionState extends State<DetailRatingSection> {
     super.dispose();
   }
 
-  void _handleSubmitReview(AuthProvider auth) {
+  Future<void> _handleSubmitReview(
+    AuthProvider auth,
+    KatalogProvider katalog,
+    KosModel liveKos,
+  ) async {
     if (!auth.isLoggedIn) {
       _showLoginRequiredDialog(context, 'memberikan ulasan dan rating kos');
       return;
     }
 
+    final user = auth.currentUser!;
+    final review = KosReview(
+      id: 'rev_${DateTime.now().millisecondsSinceEpoch}',
+      userId: user.id,
+      reviewerName: user.name,
+      rating: _userRating,
+      comment: _reviewController.text.trim().isNotEmpty
+          ? _reviewController.text.trim()
+          : 'Kos nyaman dan sesuai deskripsi.',
+      createdAt: DateTime.now(),
+    );
+
+    await katalog.addReview(liveKos.id, review);
+    if (!mounted) return;
+    _reviewController.clear();
     setState(() => _submitted = true);
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
@@ -429,9 +451,23 @@ class _DetailRatingSectionState extends State<DetailRatingSection> {
     );
   }
 
+  String _formatReviewDate(DateTime dt) {
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+      'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+    ];
+    return '${dt.day} ${months[dt.month - 1]} ${dt.year}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
+    final katalog = context.watch<KatalogProvider>();
+    final liveKos = katalog.getKosById(widget.kos.id) ?? widget.kos;
+    final currentUser = auth.currentUser;
+    final isOwnerOfKos = currentUser != null &&
+        (currentUser.id == liveKos.ownerId ||
+            currentUser.managedKosIds.contains(liveKos.id));
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -443,73 +479,256 @@ class _DetailRatingSectionState extends State<DetailRatingSection> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Beri Ulasan Kos',
-            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Rating & Ulasan Kos',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                ),
+              ),
+              if (liveKos.hasRating)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.amber.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.star_rounded, color: Colors.amber, size: 15),
+                      const SizedBox(width: 3),
+                      Text(
+                        '${liveKos.rating.toStringAsFixed(1)} (${liveKos.reviewCount})',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
           ),
           const SizedBox(height: 4),
-          Text(
-            auth.isLoggedIn
-                ? 'Bagikan pengalaman Anda tentang kos ini sebagai ${auth.currentUser?.name}:'
-                : 'Masuk akun untuk memberikan penilaian bintang & ulasan.',
-            style: const TextStyle(fontSize: 11, color: AppColors.textSecondaryMuted),
-          ),
-          const SizedBox(height: 12),
-          if (!_submitted) ...[
-            Center(
-              child: RatingBar.builder(
-                initialRating: _userRating,
-                minRating: 1,
-                direction: Axis.horizontal,
-                allowHalfRating: true,
-                itemCount: 5,
-                itemSize: 32,
-                itemPadding: const EdgeInsets.symmetric(horizontal: 4.0),
-                itemBuilder: (context, _) => const Icon(Icons.star_rounded, color: Colors.amber),
-                onRatingUpdate: (rating) => setState(() => _userRating = rating),
-              ),
+          if (!isOwnerOfKos) ...[
+            Text(
+              auth.isLoggedIn
+                  ? 'Bagikan pengalaman Anda tentang kos ini sebagai ${currentUser?.name}:'
+                  : 'Masuk akun untuk memberikan penilaian bintang & ulasan.',
+              style: const TextStyle(fontSize: 11, color: AppColors.textSecondaryMuted),
             ),
             const SizedBox(height: 12),
-            TextField(
-              controller: _reviewController,
-              maxLines: 2,
-              decoration: const InputDecoration(
-                hintText: 'Tulis komentar atau pengalaman Anda di sini...',
-                contentPadding: EdgeInsets.all(12),
+            if (!_submitted) ...[
+              Center(
+                child: RatingBar.builder(
+                  initialRating: _userRating,
+                  minRating: 1,
+                  direction: Axis.horizontal,
+                  allowHalfRating: true,
+                  itemCount: 5,
+                  itemSize: 32,
+                  itemPadding: const EdgeInsets.symmetric(horizontal: 4.0),
+                  itemBuilder: (context, _) => const Icon(Icons.star_rounded, color: Colors.amber),
+                  onRatingUpdate: (rating) => setState(() => _userRating = rating),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _reviewController,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  hintText: 'Tulis komentar atau pengalaman Anda di sini...',
+                  contentPadding: EdgeInsets.all(12),
+                ),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () => _handleSubmitReview(auth, katalog, liveKos),
+                  icon: const Icon(Icons.send_rounded, size: 16),
+                  label: const Text('Kirim Ulasan Bintang'),
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: AppColors.primaryAccent),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+              ),
+            ] else ...[
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.primaryAccent.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.check_circle_rounded, color: AppColors.primaryAccent, size: 20),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Ulasan Anda (${_userRating.toStringAsFixed(1)} ★) telah berhasil dicatat.',
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => setState(() => _submitted = false),
+                      child: const Text('Tulis Lagi', style: TextStyle(fontSize: 11)),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ] else ...[
+            const Text(
+              'Anda adalah pemilik kos ini. Kelola & balas ulasan masuk melalui menu Kos Saya.',
+              style: TextStyle(fontSize: 11, color: AppColors.textSecondaryMuted),
+            ),
+          ],
+          if (liveKos.reviews.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            const Divider(height: 1, color: AppColors.surfaceBorderSoft),
+            const SizedBox(height: 12),
+            Text(
+              'Ulasan Penyewa (${liveKos.reviews.length})',
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary,
               ),
             ),
             const SizedBox(height: 10),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: () => _handleSubmitReview(auth),
-                icon: const Icon(Icons.send_rounded, size: 16),
-                label: const Text('Kirim Ulasan Bintang'),
-                style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: AppColors.primaryAccent),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ...liveKos.reviews.map(
+              (rev) => Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.backgroundColor,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.surfaceBorderSoft),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        CircleAvatar(
+                          radius: 14,
+                          backgroundColor: AppColors.primaryAccent.withValues(alpha: 0.15),
+                          child: Text(
+                            rev.reviewerName.isNotEmpty
+                                ? rev.reviewerName[0].toUpperCase()
+                                : 'P',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.primaryAccent,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                rev.reviewerName,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                              Text(
+                                _formatReviewDate(rev.createdAt),
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  color: AppColors.textSecondaryMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: Colors.amber.withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.star_rounded, color: Colors.amber, size: 13),
+                              const SizedBox(width: 2),
+                              Text(
+                                rev.rating.toStringAsFixed(1),
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      rev.comment,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textPrimary,
+                        height: 1.4,
+                      ),
+                    ),
+                    if (rev.ownerReply != null && rev.ownerReply!.trim().isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: AppColors.primaryAccent.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: AppColors.primaryAccent.withValues(alpha: 0.2),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Balasan Pemilik Kos',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.primaryAccent,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              rev.ownerReply!,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ),
           ] else ...[
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.primaryAccent.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.check_circle_rounded, color: AppColors.primaryAccent, size: 20),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'Ulasan Anda (${_userRating.toStringAsFixed(1)} ★) telah berhasil dicatat.',
-                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
-                    ),
-                  ),
-                ],
-              ),
+            const SizedBox(height: 12),
+            const Text(
+              'Belum ada ulasan dari penyewa untuk kos ini.',
+              style: TextStyle(fontSize: 11, color: AppColors.textSecondaryMuted),
             ),
           ],
         ],

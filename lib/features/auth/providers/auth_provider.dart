@@ -30,13 +30,18 @@ class AuthProvider with ChangeNotifier {
   String? _resetOtpEmail;
 
   final Map<String, _StoredUserCredentials> _registeredUsers = {};
+  bool _isInitialized = false;
+  late final Future<void> _initFuture;
 
   static const String _storageKeyUsers = 'kostpoint_registered_users_v2';
   static const String _storageKeyCurrentUserId = 'kostpoint_active_user_id_v2';
 
   AuthProvider() {
-    _initFromStorage();
+    _initFuture = _initFromStorage();
   }
+
+  Future<void> get initialized => _initFuture;
+  bool get isInitialized => _isInitialized;
 
   UserModel? get currentUser => _currentUser;
   bool get isLoading => _isLoading;
@@ -44,6 +49,32 @@ class AuthProvider with ChangeNotifier {
   EmailOtpResult? get lastOtpResult => _lastOtpResult;
   String? get pendingOtp => _pendingOtp;
   String? get resetOtp => _resetOtp;
+
+  Set<String> get allClaimedKosIds {
+    final ids = <String>{};
+    for (final cred in _registeredUsers.values) {
+      ids.addAll(cred.user.managedKosIds);
+    }
+    return ids;
+  }
+
+  static String normalizePhone(String phone) {
+    final digits = phone.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.startsWith('62')) return '0${digits.substring(2)}';
+    return digits;
+  }
+
+  bool matchesAnotherOwnerPhone(String kosPhone, {required String excludeUserId}) {
+    final normalizedKos = normalizePhone(kosPhone);
+    if (normalizedKos.isEmpty) return false;
+    for (final cred in _registeredUsers.values) {
+      if (cred.user.id == excludeUserId || !cred.user.isPemilik) continue;
+      if (normalizePhone(cred.user.phone) == normalizedKos) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   bool isEmailRegistered(String email) =>
       _registeredUsers.containsKey(email.trim().toLowerCase());
@@ -116,9 +147,11 @@ class AuthProvider with ChangeNotifier {
           }
         }
       }
-      notifyListeners();
     } catch (e) {
       debugPrint('Error loading auth from storage: $e');
+    } finally {
+      _isInitialized = true;
+      notifyListeners();
     }
   }
 
@@ -146,6 +179,7 @@ class AuthProvider with ChangeNotifier {
     required String password,
     required UserRole role,
   }) async {
+    await _initFuture;
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
@@ -259,6 +293,7 @@ class AuthProvider with ChangeNotifier {
     required String otpInput,
     String? institution,
   }) async {
+    await _initFuture;
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
@@ -318,6 +353,7 @@ class AuthProvider with ChangeNotifier {
 
   /// Menambahkan ID kos yang baru didaftarkan ke akun pemilik aktif
   Future<void> addManagedKos(String kosId) async {
+    await _initFuture;
     if (_currentUser == null) return;
     if (_currentUser!.managedKosIds.contains(kosId)) return;
     final updatedList = List<String>.from(_currentUser!.managedKosIds)
@@ -325,8 +361,26 @@ class AuthProvider with ChangeNotifier {
     await _updateManagedKosIds(updatedList);
   }
 
+  /// Menambahkan banyak ID kos sekaligus ke akun pemilik aktif
+  Future<void> addManagedKosList(List<String> kosIds) async {
+    await _initFuture;
+    if (_currentUser == null || kosIds.isEmpty) return;
+    final updatedList = List<String>.from(_currentUser!.managedKosIds);
+    var changed = false;
+    for (final kosId in kosIds) {
+      if (!updatedList.contains(kosId)) {
+        updatedList.add(kosId);
+        changed = true;
+      }
+    }
+    if (changed) {
+      await _updateManagedKosIds(updatedList);
+    }
+  }
+
   /// Menghapus ID kos dari daftar kelolaan pemilik
   Future<void> removeManagedKos(String kosId) async {
+    await _initFuture;
     if (_currentUser == null) return;
     final updatedList = List<String>.from(_currentUser!.managedKosIds)
       ..remove(kosId);
