@@ -3,9 +3,9 @@ import 'package:provider/provider.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/dummy_data.dart';
 import '../../../shared/models/kos_model.dart';
+import '../../../shared/widgets/inline_kos_video_player.dart';
 import '../../../shared/widgets/kos_image_viewer.dart';
 import '../../../shared/widgets/kos_photo_gallery_screen.dart';
-import '../../../shared/widgets/kos_video_player_screen.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../providers/katalog_provider.dart';
 import '../widgets/detail_kos_components.dart';
@@ -66,7 +66,7 @@ class DetailKosScreen extends StatelessWidget {
               const SizedBox(width: 12),
             ],
             flexibleSpace: FlexibleSpaceBar(
-              background: _DetailPhotoCarousel(
+              background: _DetailMediaCarousel(
                 images: kos.allImages,
                 videos: kos.videos,
                 kosName: kos.name,
@@ -78,13 +78,6 @@ class DetailKosScreen extends StatelessWidget {
             sliver: SliverList(
               delegate: SliverChildListDelegate([
                 DetailHeaderInfo(kos: kos),
-                if (kos.videos.isNotEmpty) ...[
-                  const SizedBox(height: 14),
-                  _DetailVideoSectionCard(
-                    videos: kos.videos,
-                    kosName: kos.name,
-                  ),
-                ],
                 const SizedBox(height: 14),
                 DetailRouteCard(kos: kos, destination: destination),
                 const SizedBox(height: 14),
@@ -104,35 +97,56 @@ class DetailKosScreen extends StatelessWidget {
   }
 }
 
-class _DetailPhotoCarousel extends StatefulWidget {
+class _DetailMediaCarousel extends StatefulWidget {
   final List<String> images;
   final List<String> videos;
   final String kosName;
 
-  const _DetailPhotoCarousel({
+  const _DetailMediaCarousel({
     required this.images,
     required this.videos,
     required this.kosName,
   });
 
   @override
-  State<_DetailPhotoCarousel> createState() => _DetailPhotoCarouselState();
+  State<_DetailMediaCarousel> createState() => _DetailMediaCarouselState();
 }
 
-class _DetailPhotoCarouselState extends State<_DetailPhotoCarousel> {
+class _DetailMediaCarouselState extends State<_DetailMediaCarousel> {
   final PageController _pageController = PageController();
   int _activePage = 0;
+  int? _playingVideoIndex;
+
+  @override
+  void initState() {
+    super.initState();
+    _pageController.addListener(_handleSwipeStopVideo);
+  }
+
+  void _handleSwipeStopVideo() {
+    final playingIdx = _playingVideoIndex;
+    if (playingIdx == null || !_pageController.hasClients) return;
+    final page = _pageController.page;
+    if (page != null && (page - playingIdx).abs() > 0.35) {
+      setState(() => _playingVideoIndex = null);
+    }
+  }
 
   @override
   void dispose() {
+    _pageController.removeListener(_handleSwipeStopVideo);
     _pageController.dispose();
     super.dispose();
   }
 
-  void _openZoomGallery(int index) {
+  void _openPhotoGallery(int index) {
+    if (_playingVideoIndex != null) {
+      setState(() => _playingVideoIndex = null);
+    }
     KosPhotoGalleryScreen.show(
       context,
       images: widget.images,
+      videos: widget.videos,
       initialIndex: index,
       title: widget.kosName,
     );
@@ -140,12 +154,19 @@ class _DetailPhotoCarouselState extends State<_DetailPhotoCarousel> {
 
   @override
   Widget build(BuildContext context) {
-    final images = widget.images;
-    final videos = widget.videos;
+    final items = KosMediaItem.combine(
+      images: widget.images,
+      videos: widget.videos,
+    );
 
-    if (images.isEmpty) {
+    if (items.isEmpty) {
       return const KosImageViewer(imagePath: '');
     }
+
+    final safeIndex = _activePage.clamp(0, items.length - 1);
+    final activeItem = items[safeIndex];
+    final isCurrentlyPlayingVideo =
+        activeItem.isVideo && _playingVideoIndex == safeIndex;
 
     return Stack(
       fit: StackFit.expand,
@@ -153,35 +174,56 @@ class _DetailPhotoCarouselState extends State<_DetailPhotoCarousel> {
         PageView.builder(
           controller: _pageController,
           physics: const BouncingScrollPhysics(),
-          itemCount: images.length,
-          onPageChanged: (page) => setState(() => _activePage = page),
+          itemCount: items.length,
+          onPageChanged: (page) {
+            setState(() {
+              _activePage = page;
+              if (_playingVideoIndex != null && _playingVideoIndex != page) {
+                _playingVideoIndex = null;
+              }
+            });
+          },
           itemBuilder: (context, index) {
+            final item = items[index];
+            if (item.isVideo) {
+              return InlineKosVideoPlayer(
+                videoPath: item.path,
+                isPlaying: _playingVideoIndex == index,
+                onRequestPlay: () => setState(() => _playingVideoIndex = index),
+                onStopped: () {
+                  if (_playingVideoIndex == index) {
+                    setState(() => _playingVideoIndex = null);
+                  }
+                },
+              );
+            }
             return GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: () => _openZoomGallery(index),
+              onTap: () => _openPhotoGallery(index),
               child: KosImageViewer(
-                imagePath: images[index],
+                imagePath: item.path,
                 fit: BoxFit.cover,
               ),
             );
           },
         ),
-        IgnorePointer(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Colors.black.withValues(alpha: 0.35),
-                  Colors.transparent,
-                  Colors.black.withValues(alpha: 0.4),
-                ],
+        if (!isCurrentlyPlayingVideo)
+          IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.black.withValues(alpha: 0.35),
+                    Colors.transparent,
+                    Colors.black.withValues(alpha: 0.4),
+                  ],
+                ),
               ),
             ),
           ),
-        ),
-        if (images.length > 1)
+        if (items.length > 1)
           Positioned(
             bottom: 16,
             left: 0,
@@ -189,8 +231,8 @@ class _DetailPhotoCarouselState extends State<_DetailPhotoCarousel> {
             child: IgnorePointer(
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
-                children: List.generate(images.length, (idx) {
-                  final isCurrent = idx == _activePage;
+                children: List.generate(items.length, (idx) {
+                  final isCurrent = idx == safeIndex;
                   return AnimatedContainer(
                     duration: const Duration(milliseconds: 200),
                     margin: const EdgeInsets.symmetric(horizontal: 3),
@@ -207,50 +249,20 @@ class _DetailPhotoCarouselState extends State<_DetailPhotoCarousel> {
               ),
             ),
           ),
-        if (videos.isNotEmpty)
-          Positioned(
-            bottom: 12,
-            left: 14,
-            child: InkWell(
-              onTap: () => KosVideoPlayerScreen.show(
-                context,
-                videos: videos,
-                title: widget.kosName,
-              ),
-              borderRadius: BorderRadius.circular(14),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: AppColors.primaryAccent,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.play_circle_fill_rounded,
-                      color: Colors.white,
-                      size: 15,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      'Video (${videos.length})',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
         Positioned(
           bottom: 12,
           right: 14,
           child: InkWell(
-            onTap: () => _openZoomGallery(_activePage),
+            onTap: () {
+              if (activeItem.isVideo) {
+                setState(() {
+                  _playingVideoIndex =
+                      _playingVideoIndex == safeIndex ? null : safeIndex;
+                });
+              } else {
+                _openPhotoGallery(safeIndex);
+              }
+            },
             borderRadius: BorderRadius.circular(12),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -261,14 +273,18 @@ class _DetailPhotoCarouselState extends State<_DetailPhotoCarousel> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(
-                    Icons.zoom_out_map_rounded,
+                  Icon(
+                    activeItem.isVideo
+                        ? (isCurrentlyPlayingVideo
+                            ? Icons.pause_circle_filled_rounded
+                            : Icons.play_circle_fill_rounded)
+                        : Icons.zoom_out_map_rounded,
                     color: Colors.white,
-                    size: 13,
+                    size: 14,
                   ),
                   const SizedBox(width: 5),
                   Text(
-                    '${_activePage + 1} / ${images.length} Foto',
+                    '${safeIndex + 1} / ${items.length} ${activeItem.isVideo ? 'Video' : 'Foto'}',
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 11,
@@ -281,126 +297,6 @@ class _DetailPhotoCarouselState extends State<_DetailPhotoCarousel> {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _DetailVideoSectionCard extends StatelessWidget {
-  final List<String> videos;
-  final String kosName;
-
-  const _DetailVideoSectionCard({
-    required this.videos,
-    required this.kosName,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.cardSurface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.surfaceBorderSoft),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(
-                Icons.videocam_rounded,
-                size: 20,
-                color: AppColors.primaryAccent,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                'Video Tur Kos (${videos.length})',
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            height: 84,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: videos.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 10),
-              itemBuilder: (context, index) {
-                return InkWell(
-                  onTap: () => KosVideoPlayerScreen.show(
-                    context,
-                    videos: videos,
-                    initialIndex: index,
-                    title: kosName,
-                  ),
-                  borderRadius: BorderRadius.circular(12),
-                  child: Container(
-                    width: 172,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    decoration: BoxDecoration(
-                      color: AppColors.backgroundColor,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: AppColors.primaryAccent.withValues(alpha: 0.4),
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: AppColors.primaryAccent.withValues(alpha: 0.15),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(
-                            Icons.play_arrow_rounded,
-                            color: AppColors.primaryAccent,
-                            size: 22,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Video ${index + 1}',
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.textPrimary,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              const Text(
-                                'Ketuk untuk putar',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  color: AppColors.textSecondaryMuted,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

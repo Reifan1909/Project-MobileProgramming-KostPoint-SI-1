@@ -1,33 +1,58 @@
 import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
+import '../../core/services/video_thumbnail_service.dart';
+import 'inline_kos_video_player.dart';
 import 'kos_image_viewer.dart';
 
-/// Galeri Foto Fullscreen dengan fitur geser samping dan pinch/double-tap zoom.
+/// Item media terpadu (foto atau video) untuk galeri geser samping.
+class KosMediaItem {
+  final String path;
+  final bool isVideo;
+
+  const KosMediaItem({required this.path, required this.isVideo});
+
+  static List<KosMediaItem> combine({
+    required List<String> images,
+    List<String> videos = const [],
+  }) {
+    return [
+      for (final img in images) KosMediaItem(path: img, isVideo: false),
+      for (final vid in videos) KosMediaItem(path: vid, isVideo: true),
+    ];
+  }
+}
+
+/// Galeri Media Fullscreen dengan fitur geser samping (foto & video) dan pinch/double-tap zoom.
 class KosPhotoGalleryScreen extends StatefulWidget {
   final List<String> images;
+  final List<String> videos;
   final int initialIndex;
   final String title;
 
   const KosPhotoGalleryScreen({
     super.key,
     required this.images,
+    this.videos = const [],
     this.initialIndex = 0,
-    this.title = 'Galeri Foto Kos',
+    this.title = 'Galeri Media Kos',
   });
 
   static Future<void> show(
     BuildContext context, {
     required List<String> images,
+    List<String> videos = const [],
     int initialIndex = 0,
-    String title = 'Galeri Foto Kos',
+    String title = 'Galeri Media Kos',
   }) {
-    if (images.isEmpty) return Future.value();
+    final total = images.length + videos.length;
+    if (total == 0) return Future.value();
     return Navigator.push<void>(
       context,
       MaterialPageRoute(
         builder: (_) => KosPhotoGalleryScreen(
           images: images,
-          initialIndex: initialIndex.clamp(0, images.length - 1),
+          videos: videos,
+          initialIndex: initialIndex.clamp(0, total - 1),
           title: title,
         ),
       ),
@@ -39,26 +64,44 @@ class KosPhotoGalleryScreen extends StatefulWidget {
 }
 
 class _KosPhotoGalleryScreenState extends State<KosPhotoGalleryScreen> {
+  late final List<KosMediaItem> _items;
   late final PageController _pageController;
   late int _currentIndex;
   bool _isZoomed = false;
+  int? _playingVideoIndex;
 
   @override
   void initState() {
     super.initState();
-    _currentIndex = widget.initialIndex.clamp(0, widget.images.length - 1);
+    _items = KosMediaItem.combine(
+      images: widget.images,
+      videos: widget.videos,
+    );
+    _currentIndex = widget.initialIndex.clamp(0, _items.length - 1);
     _pageController = PageController(initialPage: _currentIndex);
+    _pageController.addListener(_handleSwipeStopVideo);
+  }
+
+  void _handleSwipeStopVideo() {
+    final playingIdx = _playingVideoIndex;
+    if (playingIdx == null || !_pageController.hasClients) return;
+    final page = _pageController.page;
+    if (page != null && (page - playingIdx).abs() > 0.35) {
+      setState(() => _playingVideoIndex = null);
+    }
   }
 
   @override
   void dispose() {
+    _pageController.removeListener(_handleSwipeStopVideo);
     _pageController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final images = widget.images;
+    final currentItem = _items[_currentIndex];
+
     return Scaffold(
       backgroundColor: AppColors.textPrimary,
       appBar: AppBar(
@@ -66,7 +109,7 @@ class _KosPhotoGalleryScreenState extends State<KosPhotoGalleryScreen> {
         foregroundColor: AppColors.white,
         iconTheme: const IconThemeData(color: AppColors.white),
         title: Text(
-          '${widget.title} (${_currentIndex + 1}/${images.length})',
+          '${widget.title} (${_currentIndex + 1}/${_items.length})',
           style: const TextStyle(
             fontSize: 15,
             fontWeight: FontWeight.w700,
@@ -82,16 +125,33 @@ class _KosPhotoGalleryScreenState extends State<KosPhotoGalleryScreen> {
               physics: _isZoomed
                   ? const NeverScrollableScrollPhysics()
                   : const BouncingScrollPhysics(),
-              itemCount: images.length,
+              itemCount: _items.length,
               onPageChanged: (index) {
                 setState(() {
                   _currentIndex = index;
                   _isZoomed = false;
+                  if (_playingVideoIndex != null && _playingVideoIndex != index) {
+                    _playingVideoIndex = null;
+                  }
                 });
               },
               itemBuilder: (context, index) {
+                final item = _items[index];
+                if (item.isVideo) {
+                  return InlineKosVideoPlayer(
+                    videoPath: item.path,
+                    isPlaying: _playingVideoIndex == index,
+                    onRequestPlay: () =>
+                        setState(() => _playingVideoIndex = index),
+                    onStopped: () {
+                      if (_playingVideoIndex == index) {
+                        setState(() => _playingVideoIndex = null);
+                      }
+                    },
+                  );
+                }
                 return _ZoomablePhotoSlide(
-                  imagePath: images[index],
+                  imagePath: item.path,
                   onZoomChanged: (zoomed) {
                     if (_isZoomed != zoomed) {
                       setState(() => _isZoomed = zoomed);
@@ -101,9 +161,9 @@ class _KosPhotoGalleryScreenState extends State<KosPhotoGalleryScreen> {
               },
             ),
           ),
-          if (images.length > 1)
+          if (_items.length > 1)
             _GalleryThumbnailStrip(
-              images: images,
+              items: _items,
               currentIndex: _currentIndex,
               onTapThumbnail: (idx) {
                 _pageController.animateToPage(
@@ -113,11 +173,13 @@ class _KosPhotoGalleryScreenState extends State<KosPhotoGalleryScreen> {
                 );
               },
             ),
-          const Padding(
-            padding: EdgeInsets.only(bottom: 14, top: 4),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 14, top: 4),
             child: Text(
-              'Cubit atau ketuk 2x pada foto untuk memperbesar • Geser untuk foto lain',
-              style: TextStyle(
+              currentItem.isVideo
+                  ? 'Ketuk untuk putar/jeda video • Geser untuk media lain'
+                  : 'Cubit atau ketuk 2x pada foto untuk memperbesar • Geser untuk media lain',
+              style: const TextStyle(
                 fontSize: 11,
                 color: AppColors.surfaceBorderSoft,
               ),
@@ -201,12 +263,12 @@ class _ZoomablePhotoSlideState extends State<_ZoomablePhotoSlide> {
 }
 
 class _GalleryThumbnailStrip extends StatelessWidget {
-  final List<String> images;
+  final List<KosMediaItem> items;
   final int currentIndex;
   final ValueChanged<int> onTapThumbnail;
 
   const _GalleryThumbnailStrip({
-    required this.images,
+    required this.items,
     required this.currentIndex,
     required this.onTapThumbnail,
   });
@@ -218,9 +280,10 @@ class _GalleryThumbnailStrip extends StatelessWidget {
       child: ListView.separated(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         scrollDirection: Axis.horizontal,
-        itemCount: images.length,
+        itemCount: items.length,
         separatorBuilder: (_, _) => const SizedBox(width: 8),
         itemBuilder: (context, index) {
+          final item = items[index];
           final isSelected = index == currentIndex;
           return GestureDetector(
             onTap: () => onTapThumbnail(index),
@@ -229,6 +292,7 @@ class _GalleryThumbnailStrip extends StatelessWidget {
               width: 54,
               height: 54,
               decoration: BoxDecoration(
+                color: AppColors.textPrimary,
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(
                   color: isSelected
@@ -239,10 +303,27 @@ class _GalleryThumbnailStrip extends StatelessWidget {
               ),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(6),
-                child: KosImageViewer(
-                  imagePath: images[index],
-                  fit: BoxFit.cover,
-                ),
+                child: item.isVideo
+                    ? Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          VideoThumbnailImage(
+                            videoPath: item.path,
+                            fit: BoxFit.cover,
+                          ),
+                          const Center(
+                            child: Icon(
+                              Icons.play_circle_fill_rounded,
+                              color: AppColors.white,
+                              size: 24,
+                            ),
+                          ),
+                        ],
+                      )
+                    : KosImageViewer(
+                        imagePath: item.path,
+                        fit: BoxFit.cover,
+                      ),
               ),
             ),
           );

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/dummy_data.dart';
+import '../../../core/services/video_thumbnail_service.dart';
 import '../../../shared/widgets/campus_search_screen.dart';
 import '../../../shared/widgets/kos_image_viewer.dart';
 import '../../../shared/widgets/kos_photo_gallery_screen.dart';
@@ -562,15 +563,19 @@ class _RoomCounterTile extends StatelessWidget {
   }
 }
 
-/// Bagian 4: Pemilihan & Unggah Beberapa Foto Kamar / Kos
+/// Bagian 4: Pemilihan & Unggah Foto dan Video Kamar / Kos dalam satu galeri terpadu
 class KosPhotoPickerSection extends StatefulWidget {
   final List<String> photoUrls;
+  final List<String> videoUrls;
   final ValueChanged<List<String>> onPhotosChanged;
+  final ValueChanged<List<String>> onVideosChanged;
 
   const KosPhotoPickerSection({
     super.key,
     required this.photoUrls,
+    this.videoUrls = const [],
     required this.onPhotosChanged,
+    required this.onVideosChanged,
   });
 
   @override
@@ -605,14 +610,7 @@ class _KosPhotoPickerSectionState extends State<KosPhotoPickerSection> {
         widget.onPhotosChanged(updated);
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Gagal memilih foto: $e'),
-            backgroundColor: AppColors.danger,
-          ),
-        );
-      }
+      _showMediaError('Gagal memilih foto: $e');
     }
   }
 
@@ -631,311 +629,8 @@ class _KosPhotoPickerSectionState extends State<KosPhotoPickerSection> {
         widget.onPhotosChanged(updated);
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Gagal mengambil foto kamera: $e'),
-            backgroundColor: AppColors.danger,
-          ),
-        );
-      }
+      _showMediaError('Gagal mengambil foto kamera: $e');
     }
-  }
-
-  void _addUrlPhoto() {
-    final text = _urlController.text.trim();
-    if (text.isEmpty) return;
-
-    if (!widget.photoUrls.contains(text)) {
-      final updated = List<String>.from(widget.photoUrls)..add(text);
-      widget.onPhotosChanged(updated);
-    }
-    _urlController.clear();
-  }
-
-  void _removePhoto(int index) {
-    final updated = List<String>.from(widget.photoUrls)..removeAt(index);
-    widget.onPhotosChanged(updated);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final photos = widget.photoUrls;
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.cardSurface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.surfaceBorderSoft),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: const _SectionHeader(
-                  title: 'Foto Kamar & Kos',
-                  subtitle: 'Unggah beberapa foto kos sekaligus (tampak depan, kamar, kamar mandi, parkiran).',
-                  icon: Icons.photo_library_rounded,
-                ),
-              ),
-              if (photos.isNotEmpty)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: AppColors.primaryAccent.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    '${photos.length} Foto',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.primaryAccent,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 14),
-
-          if (photos.isNotEmpty) ...[
-            SizedBox(
-              height: 130,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: photos.length + 1,
-                separatorBuilder: (_, _) => const SizedBox(width: 10),
-                itemBuilder: (context, index) {
-                  // Tombol tambah foto di akhir list
-                  if (index == photos.length) {
-                    return InkWell(
-                      onTap: _pickMultiFromGallery,
-                      borderRadius: BorderRadius.circular(12),
-                      child: Container(
-                        width: 110,
-                        height: 130,
-                        decoration: BoxDecoration(
-                          color: AppColors.backgroundColor,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: AppColors.primaryAccent.withValues(alpha: 0.4),
-                            width: 1.5,
-                          ),
-                        ),
-                        child: const Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(Icons.add_photo_alternate_outlined, color: AppColors.primaryAccent, size: 28),
-                            SizedBox(height: 6),
-                            Text(
-                              '+ Tambah Foto',
-                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.primaryAccent),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  }
-
-                  final photoPath = photos[index];
-                  final isCover = index == 0;
-
-                  return Stack(
-                    children: [
-                      GestureDetector(
-                        onTap: () => KosPhotoGalleryScreen.show(
-                          context,
-                          images: photos,
-                          initialIndex: index,
-                          title: 'Pratinjau Foto Kos',
-                        ),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(12),
-                          child: SizedBox(
-                            width: 120,
-                            height: 130,
-                            child: KosImageViewer(
-                              imagePath: photoPath,
-                              fit: BoxFit.cover,
-                            ),
-                          ),
-                        ),
-                      ),
-                      if (isCover)
-                        Positioned(
-                          top: 6,
-                          left: 6,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: AppColors.primaryAccent,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: const Text(
-                              'Sampul',
-                              style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: Colors.white),
-                            ),
-                          ),
-                        ),
-                      Positioned(
-                        top: 4,
-                        right: 4,
-                        child: InkWell(
-                          onTap: () => _removePhoto(index),
-                          child: Container(
-                            padding: const EdgeInsets.all(4),
-                            decoration: const BoxDecoration(
-                              color: Colors.black54,
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(Icons.close_rounded, size: 14, color: Colors.white),
-                          ),
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-            ),
-            const SizedBox(height: 6),
-            const Text(
-              '* Foto urutan pertama akan otomatis dijadikan foto sampul utama di katalog.',
-              style: TextStyle(fontSize: 10, color: AppColors.textSecondaryMuted),
-            ),
-          ] else ...[
-            InkWell(
-              onTap: _pickMultiFromGallery,
-              borderRadius: BorderRadius.circular(14),
-              child: Container(
-                height: 140,
-                width: double.infinity,
-                decoration: BoxDecoration(
-                  color: AppColors.backgroundColor,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: AppColors.primaryAccent.withValues(alpha: 0.4),
-                    width: 1.5,
-                  ),
-                ),
-                child: const Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.add_photo_alternate_rounded,
-                      size: 44,
-                      color: AppColors.primaryAccent,
-                    ),
-                    SizedBox(height: 8),
-                    Text(
-                      'Pilih Foto dari Galeri (Bisa Lebih dari 1 Foto)',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.primaryAccent,
-                      ),
-                    ),
-                    SizedBox(height: 2),
-                    Text(
-                      'Tampak Depan, Kamar, Kamar Mandi, dsb.',
-                      style: TextStyle(fontSize: 11, color: AppColors.textSecondaryMuted),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _pickMultiFromGallery,
-                  icon: const Icon(Icons.photo_library_rounded, size: 18),
-                  label: const Text('Galeri (Multi Foto)'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.primaryAccent,
-                    side: const BorderSide(color: AppColors.primaryAccent),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    padding: const EdgeInsets.symmetric(vertical: 11),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _pickFromCamera,
-                  icon: const Icon(Icons.camera_alt_rounded, size: 18),
-                  label: const Text('Buka Kamera'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.textPrimary,
-                    side: const BorderSide(color: AppColors.surfaceBorderSoft),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    padding: const EdgeInsets.symmetric(vertical: 11),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: TextFormField(
-                  controller: _urlController,
-                  decoration: const InputDecoration(
-                    labelText: 'Atau Tempel Tautan URL Foto',
-                    hintText: 'https://...',
-                    prefixIcon: Icon(Icons.link_rounded),
-                    isDense: true,
-                  ),
-                  onFieldSubmitted: (_) => _addUrlPhoto(),
-                ),
-              ),
-              const SizedBox(width: 8),
-              ElevatedButton(
-                onPressed: _addUrlPhoto,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primaryAccent,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                ),
-                child: const Text('Tambah'),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Bagian 4B: Pemilihan & Unggah Video Tur Kos (Opsional)
-class KosVideoPickerSection extends StatefulWidget {
-  final List<String> videoUrls;
-  final ValueChanged<List<String>> onVideosChanged;
-
-  const KosVideoPickerSection({
-    super.key,
-    required this.videoUrls,
-    required this.onVideosChanged,
-  });
-
-  @override
-  State<KosVideoPickerSection> createState() => _KosVideoPickerSectionState();
-}
-
-class _KosVideoPickerSectionState extends State<KosVideoPickerSection> {
-  final _videoUrlController = TextEditingController();
-
-  @override
-  void dispose() {
-    _videoUrlController.dispose();
-    super.dispose();
   }
 
   Future<void> _pickVideo(ImageSource source) async {
@@ -950,35 +645,58 @@ class _KosVideoPickerSectionState extends State<KosVideoPickerSection> {
         widget.onVideosChanged(updated);
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Gagal memilih video: $e'),
-            backgroundColor: AppColors.danger,
-          ),
-        );
-      }
+      _showMediaError('Gagal memilih video: $e');
     }
   }
 
-  void _addVideoUrl() {
-    final text = _videoUrlController.text.trim();
+  void _showMediaError(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(msg), backgroundColor: AppColors.danger),
+    );
+  }
+
+  bool _looksLikeVideoUrl(String url) {
+    final lower = url.toLowerCase();
+    return lower.endsWith('.mp4') ||
+        lower.endsWith('.mov') ||
+        lower.endsWith('.mkv') ||
+        lower.endsWith('.webm') ||
+        lower.endsWith('.3gp') ||
+        lower.contains('video');
+  }
+
+  void _addMediaUrl() {
+    final text = _urlController.text.trim();
     if (text.isEmpty) return;
-    if (!widget.videoUrls.contains(text)) {
-      final updated = List<String>.from(widget.videoUrls)..add(text);
-      widget.onVideosChanged(updated);
+
+    if (_looksLikeVideoUrl(text)) {
+      if (!widget.videoUrls.contains(text)) {
+        final updated = List<String>.from(widget.videoUrls)..add(text);
+        widget.onVideosChanged(updated);
+      }
+    } else if (!widget.photoUrls.contains(text)) {
+      final updated = List<String>.from(widget.photoUrls)..add(text);
+      widget.onPhotosChanged(updated);
     }
-    _videoUrlController.clear();
+    _urlController.clear();
   }
 
-  void _removeVideo(int index) {
-    final updated = List<String>.from(widget.videoUrls)..removeAt(index);
-    widget.onVideosChanged(updated);
+  void _removeMediaItem(KosMediaItem item) {
+    if (item.isVideo) {
+      final updated = List<String>.from(widget.videoUrls)..remove(item.path);
+      widget.onVideosChanged(updated);
+      return;
+    }
+    final updated = List<String>.from(widget.photoUrls)..remove(item.path);
+    widget.onPhotosChanged(updated);
   }
 
   @override
   Widget build(BuildContext context) {
+    final photos = widget.photoUrls;
     final videos = widget.videoUrls;
+    final mediaItems = KosMediaItem.combine(images: photos, videos: videos);
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -994,12 +712,12 @@ class _KosVideoPickerSectionState extends State<KosVideoPickerSection> {
             children: [
               const Expanded(
                 child: _SectionHeader(
-                  title: 'Video Tur Kos (Opsional)',
-                  subtitle: 'Unggah video kondisi kamar & lingkungan kos agar penyewa makin yakin.',
-                  icon: Icons.videocam_rounded,
+                  title: 'Foto & Video Kamar / Kos',
+                  subtitle: 'Unggah foto & video dalam satu galeri yang bisa digeser penyewa.',
+                  icon: Icons.perm_media_rounded,
                 ),
               ),
-              if (videos.isNotEmpty)
+              if (mediaItems.isNotEmpty)
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
@@ -1007,9 +725,11 @@ class _KosVideoPickerSectionState extends State<KosVideoPickerSection> {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
-                    '${videos.length} Video',
+                    videos.isNotEmpty
+                        ? '${photos.length} Foto • ${videos.length} Video'
+                        : '${photos.length} Foto',
                     style: const TextStyle(
-                      fontSize: 12,
+                      fontSize: 11,
                       fontWeight: FontWeight.w700,
                       color: AppColors.primaryAccent,
                     ),
@@ -1018,55 +738,112 @@ class _KosVideoPickerSectionState extends State<KosVideoPickerSection> {
             ],
           ),
           const SizedBox(height: 14),
-          if (videos.isNotEmpty) ...[
+          if (mediaItems.isNotEmpty) ...[
             SizedBox(
-              height: 82,
+              height: 130,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
-                itemCount: videos.length,
+                itemCount: mediaItems.length + 1,
                 separatorBuilder: (_, _) => const SizedBox(width: 10),
                 itemBuilder: (context, index) {
-                  return _UploadedVideoChip(
-                    index: index,
-                    onPlay: () => KosVideoPlayerScreen.show(
-                      context,
-                      videos: videos,
-                      initialIndex: index,
-                      title: 'Pratinjau Video Kos',
-                    ),
-                    onRemove: () => _removeVideo(index),
+                  if (index == mediaItems.length) {
+                    return _AddMorePhotoTile(onTap: _pickMultiFromGallery);
+                  }
+                  final item = mediaItems[index];
+                  return _MediaPreviewTile(
+                    item: item,
+                    isCover: !item.isVideo && index == 0,
+                    onTap: () {
+                      if (item.isVideo) {
+                        final vidIdx = videos.indexOf(item.path);
+                        KosVideoPlayerScreen.show(
+                          context,
+                          videos: videos,
+                          initialIndex: vidIdx >= 0 ? vidIdx : 0,
+                          title: 'Pratinjau Video Kos',
+                        );
+                      } else {
+                        KosPhotoGalleryScreen.show(
+                          context,
+                          images: photos,
+                          videos: videos,
+                          initialIndex: index,
+                          title: 'Pratinjau Media Kos',
+                        );
+                      }
+                    },
+                    onRemove: () => _removeMediaItem(item),
                   );
                 },
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 6),
+            const Text(
+              '* Foto & video digabung berurutan. Foto pertama otomatis menjadi sampul utama.',
+              style: TextStyle(fontSize: 10, color: AppColors.textSecondaryMuted),
+            ),
+          ] else ...[
+            _EmptyMediaPickerBox(onTap: _pickMultiFromGallery),
           ],
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _pickMultiFromGallery,
+                  icon: const Icon(Icons.photo_library_rounded, size: 17),
+                  label: const Text('Galeri Foto'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.primaryAccent,
+                    side: const BorderSide(color: AppColors.primaryAccent),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _pickFromCamera,
+                  icon: const Icon(Icons.camera_alt_rounded, size: 17),
+                  label: const Text('Kamera Foto'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.textPrimary,
+                    side: const BorderSide(color: AppColors.surfaceBorderSoft),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
           Row(
             children: [
               Expanded(
                 child: OutlinedButton.icon(
                   onPressed: () => _pickVideo(ImageSource.gallery),
-                  icon: const Icon(Icons.video_library_rounded, size: 18),
+                  icon: const Icon(Icons.video_library_rounded, size: 17),
                   label: const Text('Galeri Video'),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppColors.primaryAccent,
                     side: const BorderSide(color: AppColors.primaryAccent),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    padding: const EdgeInsets.symmetric(vertical: 11),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
                   ),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               Expanded(
                 child: OutlinedButton.icon(
                   onPressed: () => _pickVideo(ImageSource.camera),
-                  icon: const Icon(Icons.videocam_outlined, size: 18),
+                  icon: const Icon(Icons.videocam_outlined, size: 17),
                   label: const Text('Rekam Video'),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppColors.textPrimary,
                     side: const BorderSide(color: AppColors.surfaceBorderSoft),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    padding: const EdgeInsets.symmetric(vertical: 11),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
                   ),
                 ),
               ),
@@ -1077,19 +854,19 @@ class _KosVideoPickerSectionState extends State<KosVideoPickerSection> {
             children: [
               Expanded(
                 child: TextFormField(
-                  controller: _videoUrlController,
+                  controller: _urlController,
                   decoration: const InputDecoration(
-                    labelText: 'Atau Tempel Tautan URL Video',
-                    hintText: 'https://.../video.mp4',
+                    labelText: 'Atau Tempel Tautan URL Foto / Video',
+                    hintText: 'https://...',
                     prefixIcon: Icon(Icons.link_rounded),
                     isDense: true,
                   ),
-                  onFieldSubmitted: (_) => _addVideoUrl(),
+                  onFieldSubmitted: (_) => _addMediaUrl(),
                 ),
               ),
               const SizedBox(width: 8),
               ElevatedButton(
-                onPressed: _addVideoUrl,
+                onPressed: _addMediaUrl,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primaryAccent,
                   foregroundColor: Colors.white,
@@ -1106,14 +883,53 @@ class _KosVideoPickerSectionState extends State<KosVideoPickerSection> {
   }
 }
 
-class _UploadedVideoChip extends StatelessWidget {
-  final int index;
-  final VoidCallback onPlay;
+class _AddMorePhotoTile extends StatelessWidget {
+  final VoidCallback onTap;
+
+  const _AddMorePhotoTile({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        width: 110,
+        height: 130,
+        decoration: BoxDecoration(
+          color: AppColors.backgroundColor,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: AppColors.primaryAccent.withValues(alpha: 0.4),
+            width: 1.5,
+          ),
+        ),
+        child: const Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.add_photo_alternate_outlined, color: AppColors.primaryAccent, size: 28),
+            SizedBox(height: 6),
+            Text(
+              '+ Tambah Media',
+              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.primaryAccent),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MediaPreviewTile extends StatelessWidget {
+  final KosMediaItem item;
+  final bool isCover;
+  final VoidCallback onTap;
   final VoidCallback onRemove;
 
-  const _UploadedVideoChip({
-    required this.index,
-    required this.onPlay,
+  const _MediaPreviewTile({
+    required this.item,
+    required this.isCover,
+    required this.onTap,
     required this.onRemove,
   });
 
@@ -1121,75 +937,122 @@ class _UploadedVideoChip extends StatelessWidget {
   Widget build(BuildContext context) {
     return Stack(
       children: [
-        InkWell(
-          onTap: onPlay,
-          borderRadius: BorderRadius.circular(12),
-          child: Container(
-            width: 160,
-            height: 80,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            decoration: BoxDecoration(
-              color: AppColors.backgroundColor,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: AppColors.primaryAccent.withValues(alpha: 0.4),
-              ),
-            ),
-            child: Row(
-              children: [
-                const CircleAvatar(
-                  radius: 17,
-                  backgroundColor: AppColors.primaryAccent,
-                  child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 20),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Video ${index + 1}',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.textPrimary,
+        GestureDetector(
+          onTap: onTap,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: SizedBox(
+              width: 120,
+              height: 130,
+              child: item.isVideo
+                  ? Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        VideoThumbnailImage(
+                          videoPath: item.path,
+                          fit: BoxFit.cover,
                         ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const Text(
-                        'Ketuk putar',
-                        style: TextStyle(
-                          fontSize: 10,
-                          color: AppColors.textSecondaryMuted,
+                        const DecoratedBox(
+                          decoration: BoxDecoration(color: Colors.black26),
                         ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+                        const Center(
+                          child: CircleAvatar(
+                            radius: 18,
+                            backgroundColor: AppColors.primaryAccent,
+                            child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 22),
+                          ),
+                        ),
+                      ],
+                    )
+                  : KosImageViewer(
+                      imagePath: item.path,
+                      fit: BoxFit.cover,
+                    ),
             ),
           ),
         ),
+        if (isCover || item.isVideo)
+          Positioned(
+            top: 6,
+            left: 6,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: AppColors.primaryAccent,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                item.isVideo ? 'Video' : 'Sampul',
+                style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: Colors.white),
+              ),
+            ),
+          ),
         Positioned(
-          top: 2,
-          right: 2,
+          top: 4,
+          right: 4,
           child: InkWell(
             onTap: onRemove,
             child: Container(
-              padding: const EdgeInsets.all(3),
+              padding: const EdgeInsets.all(4),
               decoration: const BoxDecoration(
                 color: Colors.black54,
                 shape: BoxShape.circle,
               ),
-              child: const Icon(Icons.close_rounded, size: 12, color: Colors.white),
+              child: const Icon(Icons.close_rounded, size: 14, color: Colors.white),
             ),
           ),
         ),
       ],
+    );
+  }
+}
+
+class _EmptyMediaPickerBox extends StatelessWidget {
+  final VoidCallback onTap;
+
+  const _EmptyMediaPickerBox({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        height: 140,
+        width: double.infinity,
+        decoration: BoxDecoration(
+          color: AppColors.backgroundColor,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: AppColors.primaryAccent.withValues(alpha: 0.4),
+            width: 1.5,
+          ),
+        ),
+        child: const Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.add_photo_alternate_rounded,
+              size: 44,
+              color: AppColors.primaryAccent,
+            ),
+            SizedBox(height: 8),
+            Text(
+              'Pilih Foto / Video dari Galeri',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: AppColors.primaryAccent,
+              ),
+            ),
+            SizedBox(height: 2),
+            Text(
+              'Tampak Depan, Kamar, Kamar Mandi, hingga Video Tur Kos',
+              style: TextStyle(fontSize: 11, color: AppColors.textSecondaryMuted),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

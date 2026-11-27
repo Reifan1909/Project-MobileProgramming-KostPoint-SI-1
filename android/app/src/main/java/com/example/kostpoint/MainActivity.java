@@ -3,25 +3,29 @@ package com.example.kostpoint;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.SurfaceTexture;
 import android.location.Address;
 import android.location.Geocoder;
+import android.media.AudioAttributes;
+import android.media.MediaMetadataRetriever;
+import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
+import android.view.Surface;
+import android.view.TextureView;
 import android.view.View;
 import android.widget.FrameLayout;
-import android.widget.MediaController;
-import android.widget.ProgressBar;
-import android.widget.TextView;
-import android.widget.VideoView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -33,6 +37,7 @@ import java.util.concurrent.Executors;
 
 import io.flutter.embedding.android.FlutterActivity;
 import io.flutter.embedding.engine.FlutterEngine;
+import io.flutter.plugin.common.BinaryMessenger;
 import io.flutter.plugin.common.MethodCall;
 import io.flutter.plugin.common.MethodChannel;
 import io.flutter.plugin.common.StandardMessageCodec;
@@ -40,7 +45,8 @@ import io.flutter.plugin.platform.PlatformView;
 import io.flutter.plugin.platform.PlatformViewFactory;
 
 public class MainActivity extends FlutterActivity {
-    private static final String CHANNEL = "com.example.kostpoint/location_search";
+    private static final String LOCATION_CHANNEL = "com.example.kostpoint/location_search";
+    private static final String MEDIA_CHANNEL = "com.example.kostpoint/media";
     private static final String VIDEO_VIEW_TYPE = "com.example.kostpoint/native_video_view";
     private final ExecutorService executor = Executors.newCachedThreadPool();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -48,15 +54,18 @@ public class MainActivity extends FlutterActivity {
     @Override
     public void configureFlutterEngine(@NonNull FlutterEngine flutterEngine) {
         super.configureFlutterEngine(flutterEngine);
-        new MethodChannel(flutterEngine.getDartExecutor().getBinaryMessenger(), CHANNEL)
-                .setMethodCallHandler(this::onMethodCall);
+        BinaryMessenger messenger = flutterEngine.getDartExecutor().getBinaryMessenger();
+        new MethodChannel(messenger, LOCATION_CHANNEL)
+                .setMethodCallHandler(this::onLocationMethodCall);
+        new MethodChannel(messenger, MEDIA_CHANNEL)
+                .setMethodCallHandler(this::onMediaMethodCall);
         flutterEngine
                 .getPlatformViewsController()
                 .getRegistry()
-                .registerViewFactory(VIDEO_VIEW_TYPE, new NativeVideoViewFactory());
+                .registerViewFactory(VIDEO_VIEW_TYPE, new NativeVideoViewFactory(messenger));
     }
 
-    private void onMethodCall(@NonNull MethodCall call, @NonNull MethodChannel.Result result) {
+    private void onLocationMethodCall(@NonNull MethodCall call, @NonNull MethodChannel.Result result) {
         switch (call.method) {
             case "getMapsApiKey":
                 result.success(readMapsApiKey());
@@ -86,6 +95,72 @@ public class MainActivity extends FlutterActivity {
                 result.notImplemented();
                 break;
         }
+    }
+
+    private void onMediaMethodCall(@NonNull MethodCall call, @NonNull MethodChannel.Result result) {
+        if ("getVideoThumbnail".equals(call.method)) {
+            String path = call.argument("path");
+            if (path == null || path.trim().isEmpty()) {
+                result.success(null);
+                return;
+            }
+            extractVideoThumbnail(path.trim(), result);
+            return;
+        }
+        result.notImplemented();
+    }
+
+    private void extractVideoThumbnail(String path, MethodChannel.Result result) {
+        executor.execute(() -> {
+            MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+            try {
+                if (path.startsWith("http://") || path.startsWith("https://")) {
+                    retriever.setDataSource(path, new HashMap<>());
+                } else {
+                    retriever.setDataSource(path);
+                }
+                Bitmap frame = retriever.getFrameAtTime(
+                        500_000L,
+                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                );
+                if (frame == null) {
+                    frame = retriever.getFrameAtTime(0L);
+                }
+                if (frame == null) {
+                    mainHandler.post(() -> result.success(null));
+                    return;
+                }
+
+                Bitmap scaled = scaleDownBitmap(frame, 720);
+                ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                scaled.compress(Bitmap.CompressFormat.JPEG, 82, baos);
+                byte[] bytes = baos.toByteArray();
+                if (scaled != frame) {
+                    scaled.recycle();
+                }
+                frame.recycle();
+                mainHandler.post(() -> result.success(bytes));
+            } catch (Exception e) {
+                mainHandler.post(() -> result.success(null));
+            } finally {
+                try {
+                    retriever.release();
+                } catch (Exception ignored) {
+                }
+            }
+        });
+    }
+
+    private Bitmap scaleDownBitmap(Bitmap src, int maxDim) {
+        int w = src.getWidth();
+        int h = src.getHeight();
+        if (w <= maxDim && h <= maxDim) {
+            return src;
+        }
+        float ratio = Math.min((float) maxDim / w, (float) maxDim / h);
+        int targetW = Math.max(1, Math.round(w * ratio));
+        int targetH = Math.max(1, Math.round(h * ratio));
+        return Bitmap.createScaledBitmap(src, targetW, targetH, true);
     }
 
     private String readMapsApiKey() {
@@ -274,8 +349,11 @@ public class MainActivity extends FlutterActivity {
     }
 
     private static class NativeVideoViewFactory extends PlatformViewFactory {
-        NativeVideoViewFactory() {
+        private final BinaryMessenger messenger;
+
+        NativeVideoViewFactory(BinaryMessenger messenger) {
             super(StandardMessageCodec.INSTANCE);
+            this.messenger = messenger;
         }
 
         @NonNull
@@ -288,60 +366,203 @@ public class MainActivity extends FlutterActivity {
                     path = rawPath.toString().trim();
                 }
             }
-            return new NativeVideoPlatformView(context, path);
+            return new NativeTextureVideoView(context, messenger, viewId, path);
         }
     }
 
-    private static class NativeVideoPlatformView implements PlatformView {
+    private static class NativeTextureVideoView
+            implements PlatformView, TextureView.SurfaceTextureListener {
+        private final Context context;
+        private final MethodChannel viewChannel;
         private final FrameLayout container;
-        private final VideoView videoView;
+        private final TextureView textureView;
+        private final String path;
+        @Nullable private MediaPlayer mediaPlayer;
+        @Nullable private Surface surface;
+        private int videoWidth = 0;
+        private int videoHeight = 0;
+        private boolean isPrepared = false;
+        private boolean isDisposed = false;
 
-        NativeVideoPlatformView(Context context, String path) {
-            container = new FrameLayout(context);
-            container.setBackgroundColor(Color.BLACK);
+        NativeTextureVideoView(
+                Context context,
+                BinaryMessenger messenger,
+                int viewId,
+                String path
+        ) {
+            this.context = context;
+            this.path = path;
+            this.viewChannel = new MethodChannel(messenger, VIDEO_VIEW_TYPE + "_" + viewId);
+            this.viewChannel.setMethodCallHandler(this::onViewCall);
 
-            videoView = new VideoView(context);
-            FrameLayout.LayoutParams videoParams = new FrameLayout.LayoutParams(
+            this.container = new FrameLayout(context);
+            this.container.setBackgroundColor(Color.BLACK);
+
+            this.textureView = new TextureView(context);
+            this.textureView.setSurfaceTextureListener(this);
+            FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.MATCH_PARENT,
                     Gravity.CENTER
             );
-            container.addView(videoView, videoParams);
+            this.container.addView(this.textureView, params);
+            this.container.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) ->
+                    updateVideoAspectLayout());
+        }
 
-            ProgressBar spinner = new ProgressBar(context);
-            FrameLayout.LayoutParams spinnerParams = new FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    Gravity.CENTER
-            );
-            container.addView(spinner, spinnerParams);
+        private void onViewCall(@NonNull MethodCall call, @NonNull MethodChannel.Result result) {
+            if (mediaPlayer == null || !isPrepared) {
+                result.success(false);
+                return;
+            }
+            switch (call.method) {
+                case "play":
+                    if (!mediaPlayer.isPlaying()) {
+                        mediaPlayer.start();
+                    }
+                    result.success(true);
+                    break;
+                case "pause":
+                    if (mediaPlayer.isPlaying()) {
+                        mediaPlayer.pause();
+                    }
+                    result.success(false);
+                    break;
+                case "toggle":
+                    if (mediaPlayer.isPlaying()) {
+                        mediaPlayer.pause();
+                        result.success(false);
+                    } else {
+                        mediaPlayer.start();
+                        result.success(true);
+                    }
+                    break;
+                default:
+                    result.notImplemented();
+                    break;
+            }
+        }
 
-            MediaController controller = new MediaController(context);
-            controller.setAnchorView(videoView);
-            videoView.setMediaController(controller);
+        @Override
+        public void onSurfaceTextureAvailable(@NonNull SurfaceTexture st, int width, int height) {
+            if (isDisposed || path.isEmpty()) {
+                return;
+            }
+            startMediaPlayer(st);
+        }
 
-            videoView.setOnPreparedListener(mp -> {
-                spinner.setVisibility(View.GONE);
-                mp.setLooping(false);
-                videoView.start();
-            });
+        @Override
+        public void onSurfaceTextureSizeChanged(@NonNull SurfaceTexture st, int width, int height) {
+            updateVideoAspectLayout();
+        }
 
-            videoView.setOnErrorListener((mp, what, extra) -> {
-                spinner.setVisibility(View.GONE);
-                TextView errorText = new TextView(context);
-                errorText.setText("Video tidak dapat diputar.");
-                errorText.setTextColor(Color.WHITE);
-                errorText.setGravity(Gravity.CENTER);
-                container.addView(errorText, spinnerParams);
-                return true;
-            });
+        @Override
+        public boolean onSurfaceTextureDestroyed(@NonNull SurfaceTexture st) {
+            releasePlayer();
+            return true;
+        }
 
-            if (path.startsWith("http://") || path.startsWith("https://")) {
-                videoView.setVideoURI(Uri.parse(path));
-            } else if (!path.isEmpty()) {
-                videoView.setVideoPath(path);
+        @Override
+        public void onSurfaceTextureUpdated(@NonNull SurfaceTexture st) {
+        }
+
+        private void startMediaPlayer(SurfaceTexture surfaceTexture) {
+            releasePlayer();
+            try {
+                surface = new Surface(surfaceTexture);
+                MediaPlayer mp = new MediaPlayer();
+                mp.setSurface(surface);
+                mp.setAudioAttributes(
+                        new AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                                .build()
+                );
+
+                if (path.startsWith("http://") || path.startsWith("https://")) {
+                    mp.setDataSource(context, Uri.parse(path));
+                } else {
+                    mp.setDataSource(path);
+                }
+
+                mp.setOnVideoSizeChangedListener((player, vw, vh) -> {
+                    videoWidth = vw;
+                    videoHeight = vh;
+                    updateVideoAspectLayout();
+                });
+
+                mp.setOnPreparedListener(player -> {
+                    if (isDisposed) {
+                        return;
+                    }
+                    isPrepared = true;
+                    player.start();
+                    viewChannel.invokeMethod("onPrepared", null);
+                });
+
+                mp.setOnCompletionListener(player -> {
+                    if (!isDisposed) {
+                        viewChannel.invokeMethod("onCompleted", null);
+                    }
+                });
+
+                mp.setOnErrorListener((player, what, extra) -> {
+                    if (!isDisposed) {
+                        viewChannel.invokeMethod("onError", null);
+                    }
+                    return true;
+                });
+
+                mediaPlayer = mp;
+                mp.prepareAsync();
+            } catch (Exception e) {
+                if (!isDisposed) {
+                    viewChannel.invokeMethod("onError", null);
+                }
+            }
+        }
+
+        private void updateVideoAspectLayout() {
+            int cw = container.getWidth();
+            int ch = container.getHeight();
+            if (cw <= 0 || ch <= 0 || videoWidth <= 0 || videoHeight <= 0) {
+                return;
+            }
+            float containerRatio = (float) cw / ch;
+            float videoRatio = (float) videoWidth / videoHeight;
+            int targetW = cw;
+            int targetH = ch;
+            if (videoRatio > containerRatio) {
+                targetH = Math.round(cw / videoRatio);
             } else {
-                spinner.setVisibility(View.GONE);
+                targetW = Math.round(ch * videoRatio);
+            }
+            FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                    targetW,
+                    targetH,
+                    Gravity.CENTER
+            );
+            textureView.setLayoutParams(params);
+        }
+
+        private void releasePlayer() {
+            isPrepared = false;
+            if (mediaPlayer != null) {
+                try {
+                    if (mediaPlayer.isPlaying()) {
+                        mediaPlayer.stop();
+                    }
+                } catch (IllegalStateException ignored) {
+                }
+                try {
+                    mediaPlayer.release();
+                } catch (Exception ignored) {
+                }
+                mediaPlayer = null;
+            }
+            if (surface != null) {
+                surface.release();
+                surface = null;
             }
         }
 
@@ -353,7 +574,9 @@ public class MainActivity extends FlutterActivity {
 
         @Override
         public void dispose() {
-            videoView.stopPlayback();
+            isDisposed = true;
+            viewChannel.setMethodCallHandler(null);
+            releasePlayer();
         }
     }
 }

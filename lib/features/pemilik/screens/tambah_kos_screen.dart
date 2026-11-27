@@ -185,11 +185,8 @@ class _TambahKosScreenState extends State<TambahKosScreen> {
             const SizedBox(height: 16),
             KosPhotoPickerSection(
               photoUrls: _photoUrls,
-              onPhotosChanged: (list) => setState(() => _photoUrls = list),
-            ),
-            const SizedBox(height: 16),
-            KosVideoPickerSection(
               videoUrls: _videoUrls,
+              onPhotosChanged: (list) => setState(() => _photoUrls = list),
               onVideosChanged: (list) => setState(() => _videoUrls = list),
             ),
             const SizedBox(height: 16),

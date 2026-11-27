@@ -317,25 +317,37 @@ class AuthProvider with ChangeNotifier {
   }
 
   /// Menambahkan ID kos yang baru didaftarkan ke akun pemilik aktif
-  void addManagedKos(String kosId) {
-    if (_currentUser != null) {
-      final updatedList = List<String>.from(_currentUser!.managedKosIds)
-        ..add(kosId);
-      _currentUser = _currentUser!.copyWith(managedKosIds: updatedList);
-      _saveUsersToStorage();
-      notifyListeners();
-    }
+  Future<void> addManagedKos(String kosId) async {
+    if (_currentUser == null) return;
+    if (_currentUser!.managedKosIds.contains(kosId)) return;
+    final updatedList = List<String>.from(_currentUser!.managedKosIds)
+      ..add(kosId);
+    await _updateManagedKosIds(updatedList);
   }
 
   /// Menghapus ID kos dari daftar kelolaan pemilik
-  void removeManagedKos(String kosId) {
-    if (_currentUser != null) {
-      final updatedList = List<String>.from(_currentUser!.managedKosIds)
-        ..remove(kosId);
-      _currentUser = _currentUser!.copyWith(managedKosIds: updatedList);
-      _saveUsersToStorage();
-      notifyListeners();
+  Future<void> removeManagedKos(String kosId) async {
+    if (_currentUser == null) return;
+    final updatedList = List<String>.from(_currentUser!.managedKosIds)
+      ..remove(kosId);
+    await _updateManagedKosIds(updatedList);
+  }
+
+  Future<void> _updateManagedKosIds(List<String> updatedList) async {
+    final updatedUser = _currentUser!.copyWith(managedKosIds: updatedList);
+    _currentUser = updatedUser;
+
+    final cleanEmail = updatedUser.email.trim().toLowerCase();
+    final existingCred = _registeredUsers[cleanEmail];
+    if (existingCred != null) {
+      _registeredUsers[cleanEmail] = _StoredUserCredentials(
+        user: updatedUser,
+        password: existingCred.password,
+      );
     }
+
+    notifyListeners();
+    await _saveUsersToStorage();
   }
 
   /// Generate dan kirim kode OTP 6-digit untuk Reset Kata Sandi
