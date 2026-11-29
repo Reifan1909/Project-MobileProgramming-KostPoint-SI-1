@@ -109,6 +109,17 @@ class AuthProvider with ChangeNotifier {
     return null;
   }
 
+  UserModel? getUserByPhone(String phone) {
+    final normalized = normalizePhone(phone);
+    if (normalized.isEmpty) return null;
+    for (final cred in _registeredUsers.values) {
+      if (normalizePhone(cred.user.phone) == normalized) {
+        return cred.user;
+      }
+    }
+    return null;
+  }
+
   static int _roleSortOrder(UserRole role) {
     switch (role) {
       case UserRole.admin:
@@ -198,7 +209,11 @@ class AuthProvider with ChangeNotifier {
       if (currentId != null) {
         for (final cred in _registeredUsers.values) {
           if (cred.user.id == currentId) {
-            _currentUser = cred.user;
+            if (cred.user.isFrozen) {
+              await prefs.remove(_storageKeyCurrentUserId);
+            } else {
+              _currentUser = cred.user;
+            }
             break;
           }
         }
@@ -294,7 +309,8 @@ class AuthProvider with ChangeNotifier {
 
     // Validasi kecocokan peran yang dipilih
     // Akun Administrator masuk melalui tab Pemilik Kos tanpa tab Admin terpisah di layar login
-    final isRoleAllowed = stored.user.role == role ||
+    final isRoleAllowed =
+        stored.user.role == role ||
         (stored.user.role == UserRole.admin && role == UserRole.pemilik);
     if (!isRoleAllowed) {
       final registeredRoleName = stored.user.role == UserRole.admin
@@ -303,6 +319,18 @@ class AuthProvider with ChangeNotifier {
       final selectedRoleName = _roleLabel(role);
       _errorMessage =
           'Akun ini terdaftar sebagai $registeredRoleName, bukan $selectedRoleName. Silakan ubah tab peran di atas.';
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
+
+    if (stored.user.isFrozen) {
+      final reason = stored.user.frozenReason;
+      final reasonText = (reason != null && reason.trim().isNotEmpty)
+          ? ' Alasan: ${reason.trim()}.'
+          : '';
+      _errorMessage =
+          'Akun ini sedang dibekukan oleh Administrator.$reasonText Hubungi admin untuk mengaktifkan kembali.';
       _isLoading = false;
       notifyListeners();
       return false;
@@ -742,6 +770,63 @@ class AuthProvider with ChangeNotifier {
     }
 
     _registeredUsers.remove(targetKey);
+    _errorMessage = null;
+    notifyListeners();
+    await _saveUsersToStorage();
+    return true;
+  }
+
+  /// Membekukan atau membuka pembekuan akun pengguna oleh Administrator
+  Future<bool> toggleFreezeUserByAdmin({
+    required String userId,
+    required bool freeze,
+    String? reason,
+  }) async {
+    await _initFuture;
+    if (!isAdmin) {
+      _errorMessage =
+          'Hanya Administrator yang memiliki izin mengubah status akun.';
+      notifyListeners();
+      return false;
+    }
+
+    if (userId == demoAdmin.id || userId == _currentUser?.id) {
+      _errorMessage =
+          'Akun Administrator yang sedang aktif tidak dapat dibekukan.';
+      notifyListeners();
+      return false;
+    }
+
+    String? targetKey;
+    _StoredUserCredentials? targetCred;
+    for (final entry in _registeredUsers.entries) {
+      if (entry.value.user.id == userId) {
+        targetKey = entry.key;
+        targetCred = entry.value;
+        break;
+      }
+    }
+
+    if (targetKey == null || targetCred == null) {
+      _errorMessage = 'Akun pengguna tidak ditemukan.';
+      notifyListeners();
+      return false;
+    }
+
+    final cleanReason = reason?.trim();
+    final updatedUser = targetCred.user.copyWith(
+      isFrozen: freeze,
+      frozenReason:
+          freeze && cleanReason != null && cleanReason.isNotEmpty
+              ? cleanReason
+              : null,
+      clearFrozenReason: !freeze || cleanReason == null || cleanReason.isEmpty,
+    );
+
+    _registeredUsers[targetKey] = _StoredUserCredentials(
+      user: updatedUser,
+      password: targetCred.password,
+    );
     _errorMessage = null;
     notifyListeners();
     await _saveUsersToStorage();

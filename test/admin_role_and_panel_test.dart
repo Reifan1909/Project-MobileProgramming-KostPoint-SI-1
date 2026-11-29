@@ -3,10 +3,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:kostpoint/core/constants/dummy_data.dart';
 import 'package:kostpoint/features/admin/screens/dashboard_admin_screen.dart';
 import 'package:kostpoint/features/auth/providers/auth_provider.dart';
 import 'package:kostpoint/features/auth/screens/login_screen.dart';
 import 'package:kostpoint/features/penyewa/providers/katalog_provider.dart';
+import 'package:kostpoint/features/penyewa/widgets/detail_kos_components.dart';
 import 'package:kostpoint/shared/models/kos_model.dart';
 import 'package:kostpoint/shared/models/user_model.dart';
 
@@ -53,14 +55,142 @@ void main() {
     expect(updated, isTrue);
     expect(auth.getUserById(AuthProvider.demoPenyewa.id)?.name, 'Reifan Updated');
 
-    // Akun admin utama dilindungi dari penghapusan
+    // Akun admin utama dilindungi dari pembekuan maupun penghapusan
+    final freezePrimaryAdmin = await auth.toggleFreezeUserByAdmin(
+      userId: AuthProvider.demoAdmin.id,
+      freeze: true,
+    );
+    expect(freezePrimaryAdmin, isFalse);
+
     final deletePrimaryAdmin = await auth.deleteUserByAdmin(AuthProvider.demoAdmin.id);
     expect(deletePrimaryAdmin, isFalse);
 
-    // Admin dapat menghapus akun non-admin
+    // Admin membekukan akun penyewa -> tidak bisa login, lalu membuka kembali -> bisa login
+    final freezeOk = await auth.toggleFreezeUserByAdmin(
+      userId: AuthProvider.demoPenyewa.id,
+      freeze: true,
+      reason: 'Verifikasi identitas',
+    );
+    expect(freezeOk, isTrue);
+    expect(auth.getUserById(AuthProvider.demoPenyewa.id)?.isFrozen, isTrue);
+
+    auth.logout();
+    final frozenLogin = await auth.login(
+      email: AuthProvider.demoPenyewa.email,
+      password: 'password123',
+      role: UserRole.penyewa,
+    );
+    expect(frozenLogin, isFalse);
+    expect(auth.errorMessage, contains('dibekukan'));
+
+    // Login kembali sebagai Admin untuk membuka pembekuan akun penyewa
+    await auth.login(
+      email: 'admin@kostpoint.com',
+      password: '111111',
+      role: UserRole.pemilik,
+    );
+    final unfreezeOk = await auth.toggleFreezeUserByAdmin(
+      userId: AuthProvider.demoPenyewa.id,
+      freeze: false,
+    );
+    expect(unfreezeOk, isTrue);
+    expect(auth.getUserById(AuthProvider.demoPenyewa.id)?.isFrozen, isFalse);
+
+    auth.logout();
+    final unfrozenLogin = await auth.login(
+      email: AuthProvider.demoPenyewa.email,
+      password: 'password123',
+      role: UserRole.penyewa,
+    );
+    expect(unfrozenLogin, isTrue);
+
+    // Login kembali sebagai Admin untuk hapus akun non-admin
+    await auth.login(
+      email: 'admin@kostpoint.com',
+      password: '111111',
+      role: UserRole.pemilik,
+    );
     final deletePenyewa = await auth.deleteUserByAdmin(AuthProvider.demoPenyewa.id);
     expect(deletePenyewa, isTrue);
     expect(auth.getUserById(AuthProvider.demoPenyewa.id), isNull);
+  });
+
+  testWidgets('DetailOwnerInfoCard menampilkan rata-rata rating pemilik gabungan dari semua kos', (tester) async {
+    late AuthProvider auth;
+    late KatalogProvider katalog;
+
+    const kos1 = KosModel(
+      id: 'kos_owner_avg_1',
+      ownerId: 'user_pemilik_demo',
+      name: 'Kos Pertama',
+      address: 'Jl. Padang 1',
+      district: 'Padang',
+      price: 800000,
+      type: 'Putra',
+      latitude: -0.94,
+      longitude: 100.38,
+      imageUrl: '',
+      remainingRooms: 2,
+      totalRooms: 5,
+      facilities: ['WiFi'],
+      rating: 5.0,
+      reviewCount: 2,
+      ownerPhone: '081298765432',
+      description: 'Kos 1',
+    );
+    const kos2 = KosModel(
+      id: 'kos_owner_avg_2',
+      ownerId: 'user_pemilik_demo',
+      name: 'Kos Kedua',
+      address: 'Jl. Padang 2',
+      district: 'Padang',
+      price: 900000,
+      type: 'Putri',
+      latitude: -0.94,
+      longitude: 100.39,
+      imageUrl: '',
+      remainingRooms: 3,
+      totalRooms: 5,
+      facilities: ['AC'],
+      rating: 3.0,
+      reviewCount: 2,
+      ownerPhone: '081298765432',
+      description: 'Kos 2',
+    );
+
+    await tester.runAsync(() async {
+      auth = AuthProvider();
+      await auth.initialized;
+      katalog = KatalogProvider();
+      await katalog.initialized;
+      await katalog.addKos(kos1);
+      await katalog.addKos(kos2);
+    });
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider.value(value: auth),
+          ChangeNotifierProvider.value(value: katalog),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: DetailOwnerInfoCard(
+              kos: kos1,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Informasi Pemilik Kos'), findsOneWidget);
+    expect(find.text('Haji Syamsul Bahri'), findsOneWidget);
+    expect(find.text('Rata-rata Rating Pemilik'), findsOneWidget);
+    // Gabungan (5.0*2 + 3.0*2) / 4 = 4.0
+    expect(find.text('4.0 ★ (4 ulasan)'), findsOneWidget);
+    expect(find.text('2 Kos • 5 Kamar Kosong'), findsOneWidget);
+    expect(DummyData.defaultDestination.city, isNotEmpty);
   });
 
   testWidgets('LoginScreen hanya menampilkan tab Penyewa & Pemilik Kos tanpa tab Admin', (tester) async {

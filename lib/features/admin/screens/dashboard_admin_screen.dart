@@ -37,6 +37,7 @@ class _DashboardAdminScreenState extends State<DashboardAdminScreen> {
         'Penyewa' => u.isPenyewa,
         'Pemilik' => u.isPemilik,
         'Admin' => u.isAdmin,
+        'Dibekukan' => u.isFrozen,
         _ => true,
       };
       if (!matchesRole) return false;
@@ -109,7 +110,7 @@ class _DashboardAdminScreenState extends State<DashboardAdminScreen> {
           const SizedBox(height: 10),
           _AdminFilterChipsRow(
             options: _activeTab == 0
-                ? const ['Semua', 'Penyewa', 'Pemilik', 'Admin']
+                ? const ['Semua', 'Penyewa', 'Pemilik', 'Admin', 'Dibekukan']
                 : const ['Semua', 'PRO', 'Reguler'],
             selected: _activeTab == 0 ? _userRoleFilter : _kosStatusFilter,
             onSelected: (val) => setState(() {
@@ -122,7 +123,7 @@ class _DashboardAdminScreenState extends State<DashboardAdminScreen> {
           ),
           const SizedBox(height: 12),
           if (_activeTab == 0)
-            ..._buildUserWidgets(context, auth, filteredUsers, allKos)
+            ..._buildUserWidgets(context, auth, katalog, filteredUsers)
           else
             ..._buildKosWidgets(auth, filteredKos),
           const SizedBox(height: 24),
@@ -134,28 +135,42 @@ class _DashboardAdminScreenState extends State<DashboardAdminScreen> {
   List<Widget> _buildUserWidgets(
     BuildContext context,
     AuthProvider auth,
+    KatalogProvider katalog,
     List<UserModel> users,
-    List<KosModel> allKos,
   ) {
     if (users.isEmpty) {
       return const [_EmptyResultBox(message: 'Tidak ada data pengguna yang sesuai filter.')];
     }
     return users.map((u) {
-      final ownedKos = allKos
-          .where((k) => u.managedKosIds.contains(k.id) || k.ownerId == u.id)
-          .toList();
-      final isProtected = u.id == AuthProvider.demoAdmin.id || u.id == auth.currentUser?.id;
+      final ownerSummary = u.isPemilik
+          ? katalog.getOwnerSummary(
+              ownerId: u.id,
+              ownerPhone: u.phone,
+              managedKosIds: u.managedKosIds,
+            )
+          : null;
+      final tenantSummary = u.isPenyewa ? katalog.getTenantSummary(u.id) : null;
+      final isProtected =
+          u.id == AuthProvider.demoAdmin.id || u.id == auth.currentUser?.id;
 
       return AdminUserCard(
         user: u,
-        ownedKosCount: ownedKos.length,
+        ownerSummary: ownerSummary,
+        tenantSummary: tenantSummary,
         onViewDetail: () => showAdminUserDetailSheet(
           context,
           user: u,
-          ownedKos: ownedKos,
+          ownerSummary: ownerSummary,
+          tenantSummary: tenantSummary,
+          canModerateAccount: !isProtected,
         ),
         onEdit: () => showAdminEditUserDialog(context, u),
-        onDelete: isProtected ? null : () => confirmDeleteUserByAdmin(context, u),
+        onToggleFreeze: isProtected
+            ? null
+            : () => confirmToggleFreezeUserByAdmin(context, u),
+        onDelete: isProtected
+            ? null
+            : () => confirmDeleteUserByAdmin(context, u),
       );
     }).toList();
   }

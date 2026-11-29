@@ -86,6 +86,8 @@ class DetailKosScreen extends StatelessWidget {
                 const SizedBox(height: 14),
                 DetailDescriptionCard(description: liveKos.description),
                 const SizedBox(height: 14),
+                DetailOwnerInfoCard(kos: liveKos),
+                const SizedBox(height: 14),
                 DetailRatingSection(kos: liveKos),
                 const SizedBox(height: 24),
               ]),

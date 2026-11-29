@@ -15,6 +15,8 @@ class UserModel {
   final String? avatarUrl;
   final String? institution; // misal nama kampus: "UPI YPTK Padang"
   final List<String> managedKosIds;
+  final bool isFrozen;
+  final String? frozenReason;
 
   const UserModel({
     required this.id,
@@ -25,6 +27,8 @@ class UserModel {
     this.avatarUrl,
     this.institution,
     this.managedKosIds = const [],
+    this.isFrozen = false,
+    this.frozenReason,
   });
 
   bool get isPenyewa => role == UserRole.penyewa;
@@ -54,6 +58,9 @@ class UserModel {
     String? avatarUrl,
     String? institution,
     List<String>? managedKosIds,
+    bool? isFrozen,
+    String? frozenReason,
+    bool clearFrozenReason = false,
   }) {
     return UserModel(
       id: id ?? this.id,
@@ -64,6 +71,9 @@ class UserModel {
       avatarUrl: avatarUrl ?? this.avatarUrl,
       institution: institution ?? this.institution,
       managedKosIds: managedKosIds ?? this.managedKosIds,
+      isFrozen: isFrozen ?? this.isFrozen,
+      frozenReason:
+          clearFrozenReason ? null : (frozenReason ?? this.frozenReason),
     );
   }
 
@@ -77,6 +87,8 @@ class UserModel {
       'avatarUrl': avatarUrl,
       'institution': institution,
       'managedKosIds': managedKosIds,
+      'isFrozen': isFrozen,
+      'frozenReason': frozenReason,
     };
   }
 
@@ -93,6 +105,8 @@ class UserModel {
       avatarUrl: json['avatarUrl'] as String?,
       institution: json['institution'] as String?,
       managedKosIds: (json['managedKosIds'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? const [],
+      isFrozen: json['isFrozen'] as bool? ?? false,
+      frozenReason: json['frozenReason'] as String?,
     );
   }
 }

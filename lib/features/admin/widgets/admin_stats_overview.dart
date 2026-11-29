@@ -20,6 +20,7 @@ class AdminStatsOverview extends StatelessWidget {
   Widget build(BuildContext context) {
     final penyewaCount = users.where((u) => u.isPenyewa).length;
     final pemilikCount = users.where((u) => u.isPemilik).length;
+    final frozenCount = users.where((u) => u.isFrozen).length;
     final proCount = kosList.where((k) => k.isPremium).length;
     final availableRooms = kosList.fold<int>(
       0,
@@ -37,7 +38,9 @@ class AdminStatsOverview extends StatelessWidget {
                 icon: Icons.group_rounded,
                 label: 'Total Pengguna',
                 value: '${users.length}',
-                subtext: '$penyewaCount Penyewa • $pemilikCount Pemilik',
+                subtext: frozenCount > 0
+                    ? '$penyewaCount Penyewa • $pemilikCount Pemilik • $frozenCount Beku'
+                    : '$penyewaCount Penyewa • $pemilikCount Pemilik',
                 accent: AppColors.primaryAccent,
               ),
             ),

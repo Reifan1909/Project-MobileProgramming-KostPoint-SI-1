@@ -17,7 +17,7 @@ Dokumen ini merupakan panduan utama dan acuan aturan tunggal (_Single Source of 
      - Bisa melihat daftar kos, detail fasilitas, melihat jarak, dan estimasi waktu tempuh.
   2. **Penyewa (Wajib Login)**:
      - Memiliki semua akses _Guest_.
-     - Ditambah fitur interaktif: Memberikan rating, menulis ulasan, dan menghubungi pemilik via WhatsApp. Jika _Guest_ menekan tombol ini, munculkan dialog "Silakan Login".
+     - Ditambah fitur interaktif: Memberikan rating, menulis ulasan, melihat informasi lengkap pemilik kos (termasuk rata-rata rating pemilik gabungan dari semua kos yang dikelola), dan menghubungi pemilik via WhatsApp. Jika _Guest_ menekan tombol ini, munculkan dialog "Silakan Login".
   3. **Pemilik Kos (Wajib Login)**:
      - Dashboard khusus untuk mengelola ketersediaan kamar (sisa vs total kamar).
      - Memasang iklan kos, mengunggah foto, dan **menentukan titik koordinat lokasi kos di peta (_map picker_)**.
@@ -25,8 +25,8 @@ Dokumen ini merupakan panduan utama dan acuan aturan tunggal (_Single Source of 
   4. **Administrator / Admin (Wajib Login)**:
      - Panel Admin khusus untuk memantau ringkasan statistik sistem (total kos, kamar tersedia, kos PRO/Premium, serta jumlah pengguna).
      - Mengelola seluruh data kos dari berbagai pemilik (termasuk aktivasi/penonaktifan status Pro/Premium, pembaruan/penghapusan kos bermasalah, dan moderasi ulasan).
-     - Melihat data lengkap pengguna terdaftar (nama, email, nomor HP/WhatsApp, peran, instansi/properti, serta daftar kos yang dikelola) dengan fitur pencarian & filter peran.
-     - Mengelola akun pengguna terdaftar (memperbarui profil/peran pengguna Penyewa & Pemilik Kos serta menghapus akun pengguna bila diperlukan, dengan perlindungan agar akun Admin utama tidak terhapus).
+     - Melihat data lengkap pemilik dan penyewa (nama, email, nomor HP/WhatsApp, peran, instansi/properti, status aktif/dibekukan, rata-rata rating pemilik gabungan semua kos, daftar kos yang dikelola, serta riwayat ulasan penyewa) dengan fitur pencarian & filter peran.
+     - Mengelola akun pengguna terdaftar: memperbarui profil/peran pengguna, **membekukan akun sementara (_freeze_) dan membuka kembali pembekuan akun (_unfreeze_)**, serta menghapus akun pengguna bila diperlukan (dengan perlindungan agar akun Admin utama tidak dibekukan atau dihapus).
      - Masuk melalui tab **Pemilik Kos** pada halaman login dengan akun administrator resmi (`admin@kostpoint.com` / `111111`); tab Admin tidak ditampilkan ke pengguna umum pada menu login, namun setelah masuk tampilan dan fiturnya langsung diarahkan ke Panel Administrator. Peran Admin tidak dibuka pada formulir registrasi publik.
 
 ---
