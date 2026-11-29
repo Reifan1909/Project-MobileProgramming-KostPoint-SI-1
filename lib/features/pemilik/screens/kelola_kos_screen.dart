@@ -229,7 +229,11 @@ class _KelolaKosScreenState extends State<KelolaKosScreen> {
     final katalog = context.read<KatalogProvider>();
     final auth = context.read<AuthProvider>();
     await katalog.deleteKos(kos.id);
-    await auth.removeManagedKos(kos.id);
+    if (auth.isAdmin) {
+      await auth.removeKosFromAllOwners(kos.id);
+    } else {
+      await auth.removeManagedKos(kos.id);
+    }
     if (!mounted) return;
     Navigator.pop(context);
     ScaffoldMessenger.of(context).showSnackBar(

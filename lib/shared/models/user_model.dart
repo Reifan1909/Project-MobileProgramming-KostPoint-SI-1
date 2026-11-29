@@ -2,6 +2,7 @@ enum UserRole {
   guest,
   penyewa,
   pemilik,
+  admin,
 }
 
 /// Model Pengguna Kost Point Mobile
@@ -28,6 +29,7 @@ class UserModel {
 
   bool get isPenyewa => role == UserRole.penyewa;
   bool get isPemilik => role == UserRole.pemilik;
+  bool get isAdmin => role == UserRole.admin;
   bool get isGuest => role == UserRole.guest;
 
   String get roleDisplayName {
@@ -36,6 +38,8 @@ class UserModel {
         return 'Penyewa (Mahasiswa)';
       case UserRole.pemilik:
         return 'Pemilik Kos';
+      case UserRole.admin:
+        return 'Administrator';
       case UserRole.guest:
         return 'Belum Masuk';
     }

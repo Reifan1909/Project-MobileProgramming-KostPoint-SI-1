@@ -64,7 +64,10 @@ class AuthProvider with ChangeNotifier {
     return digits;
   }
 
-  bool matchesAnotherOwnerPhone(String kosPhone, {required String excludeUserId}) {
+  bool matchesAnotherOwnerPhone(
+    String kosPhone, {
+    required String excludeUserId,
+  }) {
     final normalizedKos = normalizePhone(kosPhone);
     if (normalizedKos.isEmpty) return false;
     for (final cred in _registeredUsers.values) {
@@ -85,7 +88,52 @@ class AuthProvider with ChangeNotifier {
       _currentUser != null && _currentUser!.role != UserRole.guest;
   bool get isPenyewa => _currentUser?.role == UserRole.penyewa;
   bool get isPemilik => _currentUser?.role == UserRole.pemilik;
+  bool get isAdmin => _currentUser?.role == UserRole.admin;
   UserRole get currentRole => _currentUser?.role ?? UserRole.guest;
+
+  /// Daftar seluruh akun pengguna terdaftar (untuk Panel Admin)
+  List<UserModel> get allRegisteredUsers {
+    final users = _registeredUsers.values.map((e) => e.user).toList();
+    users.sort((a, b) {
+      final roleCmp = _roleSortOrder(a.role).compareTo(_roleSortOrder(b.role));
+      if (roleCmp != 0) return roleCmp;
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+    return users;
+  }
+
+  UserModel? getUserById(String userId) {
+    for (final cred in _registeredUsers.values) {
+      if (cred.user.id == userId) return cred.user;
+    }
+    return null;
+  }
+
+  static int _roleSortOrder(UserRole role) {
+    switch (role) {
+      case UserRole.admin:
+        return 0;
+      case UserRole.pemilik:
+        return 1;
+      case UserRole.penyewa:
+        return 2;
+      case UserRole.guest:
+        return 3;
+    }
+  }
+
+  static String _roleLabel(UserRole role) {
+    switch (role) {
+      case UserRole.penyewa:
+        return 'Penyewa';
+      case UserRole.pemilik:
+        return 'Pemilik Kos';
+      case UserRole.admin:
+        return 'Administrator';
+      case UserRole.guest:
+        return 'Tamu';
+    }
+  }
 
   /// Akun Demo Bawaan untuk Keperluan Pengujian & Review Dosen/Penguji
   static const UserModel demoPenyewa = UserModel(
@@ -109,19 +157,21 @@ class AuthProvider with ChangeNotifier {
     avatarUrl: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=400&q=80',
   );
 
+  static const UserModel demoAdmin = UserModel(
+    id: 'user_admin_default',
+    name: 'Administrator Kost Point',
+    email: 'admin@kostpoint.com',
+    phone: '081100001111',
+    role: UserRole.admin,
+    institution: 'Kost Point Management',
+    avatarUrl:
+        'https://images.unsplash.com/photo-1560250097-0b93528c311a?w=400&q=80',
+  );
+
   /// Inisialisasi data dari penyimpanan lokal SharedPreferences
   Future<void> _initFromStorage() async {
     // Daftarkan akun bawaan agar bisa diuji bila diperlukan
-    _registeredUsers[demoPenyewa.email
-        .toLowerCase()] = const _StoredUserCredentials(
-      user: demoPenyewa,
-      password: 'password123',
-    );
-    _registeredUsers[demoPemilik.email
-        .toLowerCase()] = const _StoredUserCredentials(
-      user: demoPemilik,
-      password: 'password123',
-    );
+    _seedDefaultAccounts();
 
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -138,6 +188,12 @@ class AuthProvider with ChangeNotifier {
         });
       }
 
+      // Pastikan akun Admin resmi selalu tersedia meskipun storage lama sudah terisi
+      _registeredUsers.putIfAbsent(
+        demoAdmin.email.toLowerCase(),
+        () => const _StoredUserCredentials(user: demoAdmin, password: '111111'),
+      );
+
       final currentId = prefs.getString(_storageKeyCurrentUserId);
       if (currentId != null) {
         for (final cred in _registeredUsers.values) {
@@ -153,6 +209,21 @@ class AuthProvider with ChangeNotifier {
       _isInitialized = true;
       notifyListeners();
     }
+  }
+
+  void _seedDefaultAccounts() {
+    _registeredUsers[demoPenyewa.email
+        .toLowerCase()] = const _StoredUserCredentials(
+      user: demoPenyewa,
+      password: 'password123',
+    );
+    _registeredUsers[demoPemilik.email
+        .toLowerCase()] = const _StoredUserCredentials(
+      user: demoPemilik,
+      password: 'password123',
+    );
+    _registeredUsers[demoAdmin.email.toLowerCase()] =
+        const _StoredUserCredentials(user: demoAdmin, password: '111111');
   }
 
   Future<void> _saveUsersToStorage() async {
@@ -222,13 +293,14 @@ class AuthProvider with ChangeNotifier {
     }
 
     // Validasi kecocokan peran yang dipilih
-    if (stored.user.role != role) {
-      final registeredRoleName = stored.user.role == UserRole.pemilik
+    // Akun Administrator masuk melalui tab Pemilik Kos tanpa tab Admin terpisah di layar login
+    final isRoleAllowed = stored.user.role == role ||
+        (stored.user.role == UserRole.admin && role == UserRole.pemilik);
+    if (!isRoleAllowed) {
+      final registeredRoleName = stored.user.role == UserRole.admin
           ? 'Pemilik Kos'
-          : 'Penyewa';
-      final selectedRoleName = role == UserRole.pemilik
-          ? 'Pemilik Kos'
-          : 'Penyewa';
+          : _roleLabel(stored.user.role);
+      final selectedRoleName = _roleLabel(role);
       _errorMessage =
           'Akun ini terdaftar sebagai $registeredRoleName, bukan $selectedRoleName. Silakan ubah tab peran di atas.';
       _isLoading = false;
@@ -453,7 +525,8 @@ class AuthProvider with ChangeNotifier {
     final cleanEmail = email.trim().toLowerCase();
 
     if (_resetOtp == null || _resetOtpEmail != cleanEmail) {
-      _errorMessage = 'Sesi reset kata sandi telah berakhir. Silakan minta kode baru.';
+      _errorMessage =
+          'Sesi reset kata sandi telah berakhir. Silakan minta kode baru.';
       _isLoading = false;
       notifyListeners();
       return false;
@@ -500,7 +573,9 @@ class AuthProvider with ChangeNotifier {
   }
 
   /// Hapus akun yang sedang login secara permanen dengan konfirmasi kata sandi
-  Future<bool> deleteCurrentAccount({required String confirmationPassword}) async {
+  Future<bool> deleteCurrentAccount({
+    required String confirmationPassword,
+  }) async {
     if (_currentUser == null) {
       _errorMessage = 'Tidak ada sesi akun aktif yang dapat dihapus.';
       return false;
@@ -532,6 +607,144 @@ class AuthProvider with ChangeNotifier {
 
     _isLoading = false;
     notifyListeners();
+    return true;
+  }
+
+  /// Menghapus ID kos dari seluruh daftar pemilik (saat kos dihapus oleh Admin)
+  Future<void> removeKosFromAllOwners(String kosId) async {
+    await _initFuture;
+    var changed = false;
+    final keys = _registeredUsers.keys.toList();
+    for (final key in keys) {
+      final cred = _registeredUsers[key];
+      if (cred == null || !cred.user.managedKosIds.contains(kosId)) continue;
+      final updatedIds = List<String>.from(cred.user.managedKosIds)
+        ..remove(kosId);
+      final updatedUser = cred.user.copyWith(managedKosIds: updatedIds);
+      _registeredUsers[key] = _StoredUserCredentials(
+        user: updatedUser,
+        password: cred.password,
+      );
+      if (_currentUser?.id == updatedUser.id) {
+        _currentUser = updatedUser;
+      }
+      changed = true;
+    }
+    if (changed) {
+      notifyListeners();
+      await _saveUsersToStorage();
+    }
+  }
+
+  /// Memperbarui data profil atau peran pengguna oleh Administrator
+  Future<bool> updateUserByAdmin({
+    required String userId,
+    required String name,
+    required String phone,
+    required UserRole role,
+    String? institution,
+  }) async {
+    await _initFuture;
+    if (!isAdmin) {
+      _errorMessage =
+          'Hanya Administrator yang memiliki izin mengubah data pengguna.';
+      notifyListeners();
+      return false;
+    }
+
+    final trimmedName = name.trim();
+    final trimmedPhone = phone.trim();
+    if (trimmedName.isEmpty || trimmedPhone.isEmpty) {
+      _errorMessage = 'Nama dan nomor HP wajib diisi.';
+      notifyListeners();
+      return false;
+    }
+
+    String? targetKey;
+    _StoredUserCredentials? targetCred;
+    for (final entry in _registeredUsers.entries) {
+      if (entry.value.user.id == userId) {
+        targetKey = entry.key;
+        targetCred = entry.value;
+        break;
+      }
+    }
+
+    if (targetKey == null || targetCred == null) {
+      _errorMessage = 'Data pengguna tidak ditemukan.';
+      notifyListeners();
+      return false;
+    }
+
+    if (targetCred.user.id == demoAdmin.id && role != UserRole.admin) {
+      _errorMessage = 'Peran akun Administrator utama tidak dapat diubah.';
+      notifyListeners();
+      return false;
+    }
+
+    if (role == UserRole.guest) {
+      _errorMessage = 'Peran pengguna tidak valid.';
+      notifyListeners();
+      return false;
+    }
+
+    final cleanInstitution = institution?.trim();
+    final updatedUser = targetCred.user.copyWith(
+      name: trimmedName,
+      phone: trimmedPhone,
+      role: role,
+      institution: (cleanInstitution != null && cleanInstitution.isNotEmpty)
+          ? cleanInstitution
+          : targetCred.user.institution,
+    );
+
+    _registeredUsers[targetKey] = _StoredUserCredentials(
+      user: updatedUser,
+      password: targetCred.password,
+    );
+    if (_currentUser?.id == updatedUser.id) {
+      _currentUser = updatedUser;
+    }
+    _errorMessage = null;
+    notifyListeners();
+    await _saveUsersToStorage();
+    return true;
+  }
+
+  /// Menghapus akun pengguna tertentu oleh Administrator
+  Future<bool> deleteUserByAdmin(String userId) async {
+    await _initFuture;
+    if (!isAdmin) {
+      _errorMessage = 'Hanya Administrator yang memiliki izin menghapus akun.';
+      notifyListeners();
+      return false;
+    }
+
+    if (userId == demoAdmin.id || userId == _currentUser?.id) {
+      _errorMessage =
+          'Akun Administrator yang sedang aktif tidak dapat dihapus.';
+      notifyListeners();
+      return false;
+    }
+
+    String? targetKey;
+    for (final entry in _registeredUsers.entries) {
+      if (entry.value.user.id == userId) {
+        targetKey = entry.key;
+        break;
+      }
+    }
+
+    if (targetKey == null) {
+      _errorMessage = 'Akun pengguna tidak ditemukan.';
+      notifyListeners();
+      return false;
+    }
+
+    _registeredUsers.remove(targetKey);
+    _errorMessage = null;
+    notifyListeners();
+    await _saveUsersToStorage();
     return true;
   }
 

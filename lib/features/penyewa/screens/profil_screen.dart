@@ -40,9 +40,16 @@ class ProfilScreen extends StatelessWidget {
           else
             const _NotLoggedInHeaderCard(),
           const SizedBox(height: 18),
-          if (auth.isLoggedIn && auth.isPemilik) ...[
-            _PemilikShortcutCard(
-              onOpenDashboard: () {
+          if (auth.isLoggedIn && (auth.isPemilik || auth.isAdmin)) ...[
+            _RoleShortcutCard(
+              icon: auth.isAdmin
+                  ? Icons.admin_panel_settings_rounded
+                  : Icons.storefront_rounded,
+              title: auth.isAdmin ? 'Panel Administrator' : 'Menu Kos Saya',
+              subtitle: auth.isAdmin
+                  ? 'Kelola akun pengguna, pantau data user, & moderasi kos.'
+                  : 'Kelola ketersediaan kamar, foto, dan data properti kos Anda.',
+              onTap: () {
                 context.read<KatalogProvider>().setNavIndex(2);
               },
             ),
@@ -56,6 +63,7 @@ class ProfilScreen extends StatelessWidget {
           if (auth.isLoggedIn && user != null) ...[
             const SizedBox(height: 18),
             _AccountActionsCard(
+              canDeleteAccount: !user.isAdmin,
               onLogout: () => _showLogoutConfirmation(context, auth),
               onDeleteAccount: () => _showDeleteAccountDialog(context, user),
             ),
@@ -120,7 +128,11 @@ class _LoggedInHeaderCard extends StatelessWidget {
             radius: 28,
             backgroundColor: AppColors.primaryAccent.withValues(alpha: 0.15),
             child: Icon(
-              user.isPemilik ? Icons.storefront_rounded : Icons.school_rounded,
+              user.isAdmin
+                  ? Icons.admin_panel_settings_rounded
+                  : (user.isPemilik
+                      ? Icons.storefront_rounded
+                      : Icons.school_rounded),
               size: 30,
               color: AppColors.primaryAccent,
             ),
@@ -165,7 +177,9 @@ class _LoggedInHeaderCard extends StatelessWidget {
               border: Border.all(color: AppColors.primaryAccent),
             ),
             child: Text(
-              user.isPemilik ? 'Pemilik' : 'Penyewa',
+              user.isAdmin
+                  ? 'Admin'
+                  : (user.isPemilik ? 'Pemilik' : 'Penyewa'),
               style: const TextStyle(
                 fontSize: 10,
                 fontWeight: FontWeight.w800,
@@ -248,10 +262,18 @@ class _NotLoggedInHeaderCard extends StatelessWidget {
   }
 }
 
-class _PemilikShortcutCard extends StatelessWidget {
-  final VoidCallback onOpenDashboard;
+class _RoleShortcutCard extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
 
-  const _PemilikShortcutCard({required this.onOpenDashboard});
+  const _RoleShortcutCard({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -268,18 +290,18 @@ class _PemilikShortcutCard extends StatelessWidget {
             color: AppColors.primaryAccent,
             shape: BoxShape.circle,
           ),
-          child: const Icon(Icons.storefront_rounded, color: AppColors.white, size: 20),
+          child: Icon(icon, color: AppColors.white, size: 20),
         ),
-        title: const Text(
-          'Menu Kos Saya',
-          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+        title: Text(
+          title,
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
         ),
-        subtitle: const Text(
-          'Kelola ketersediaan kamar, foto, dan data properti kos Anda.',
-          style: TextStyle(fontSize: 11, color: AppColors.textSecondaryMuted),
+        subtitle: Text(
+          subtitle,
+          style: const TextStyle(fontSize: 11, color: AppColors.textSecondaryMuted),
         ),
         trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppColors.primaryAccent),
-        onTap: onOpenDashboard,
+        onTap: onTap,
       ),
     );
   }
@@ -406,10 +428,12 @@ class _AppSettingsSection extends StatelessWidget {
 }
 
 class _AccountActionsCard extends StatelessWidget {
+  final bool canDeleteAccount;
   final VoidCallback onLogout;
   final VoidCallback onDeleteAccount;
 
   const _AccountActionsCard({
+    required this.canDeleteAccount,
     required this.onLogout,
     required this.onDeleteAccount,
   });
@@ -442,20 +466,22 @@ class _AccountActionsCard extends StatelessWidget {
             trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppColors.textSecondaryMuted),
             onTap: onLogout,
           ),
-          const Divider(height: 1, color: AppColors.surfaceBorderSoft),
-          ListTile(
-            leading: const Icon(Icons.delete_forever_rounded, color: AppColors.danger, size: 20),
-            title: const Text(
-              'Hapus Akun Permanen',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.danger),
+          if (canDeleteAccount) ...[
+            const Divider(height: 1, color: AppColors.surfaceBorderSoft),
+            ListTile(
+              leading: const Icon(Icons.delete_forever_rounded, color: AppColors.danger, size: 20),
+              title: const Text(
+                'Hapus Akun Permanen',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.danger),
+              ),
+              subtitle: const Text(
+                'Hapus seluruh data akun secara permanen',
+                style: TextStyle(fontSize: 10, color: AppColors.textSecondaryMuted),
+              ),
+              trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppColors.danger),
+              onTap: onDeleteAccount,
             ),
-            subtitle: const Text(
-              'Hapus seluruh data akun secara permanen',
-              style: TextStyle(fontSize: 10, color: AppColors.textSecondaryMuted),
-            ),
-            trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppColors.danger),
-            onTap: onDeleteAccount,
-          ),
+          ],
         ],
       ),
     );

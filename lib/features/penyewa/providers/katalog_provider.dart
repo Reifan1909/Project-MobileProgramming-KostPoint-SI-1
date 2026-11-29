@@ -262,6 +262,18 @@ class KatalogProvider with ChangeNotifier {
     await _saveToStorage();
   }
 
+  /// Mengubah status PRO / Premium pada kos tertentu (khususnya oleh Admin)
+  Future<void> toggleKosPremium(String kosId) async {
+    await _initFuture;
+    final index = _kosList.indexWhere((k) => k.id == kosId);
+    if (index == -1) return;
+
+    final current = _kosList[index];
+    _kosList[index] = current.copyWith(isPremium: !current.isPremium);
+    notifyListeners();
+    await _saveToStorage();
+  }
+
   /// Menautkan ownerId ke kos yang sudah tersimpan sebelumnya
   Future<void> assignOwnerToKos(String kosId, String ownerId) async {
     await _initFuture;
