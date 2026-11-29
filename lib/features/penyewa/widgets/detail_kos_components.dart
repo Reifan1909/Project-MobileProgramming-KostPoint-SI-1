@@ -464,6 +464,160 @@ class DetailDescriptionCard extends StatelessWidget {
   }
 }
 
+/// Bagian 4b: Informasi Pemilik Kos & Rata-Rata Rating Gabungan Semua Kos Pemilik
+class DetailOwnerInfoCard extends StatelessWidget {
+  final KosModel kos;
+
+  const DetailOwnerInfoCard({super.key, required this.kos});
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = context.watch<AuthProvider>();
+    final katalog = context.watch<KatalogProvider>();
+
+    final owner = kos.ownerId.isNotEmpty
+        ? auth.getUserById(kos.ownerId)
+        : auth.getUserByPhone(kos.ownerPhone);
+
+    final summary = katalog.getOwnerSummary(
+      ownerId: owner?.id ?? kos.ownerId,
+      ownerPhone: owner?.phone ?? kos.ownerPhone,
+      managedKosIds: owner?.managedKosIds ?? const [],
+    );
+
+    final ownerName = owner?.name ?? 'Pemilik Kos';
+    final institution = owner?.institution;
+    final phone = (owner?.phone.isNotEmpty == true) ? owner!.phone : kos.ownerPhone;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.cardSurface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.surfaceBorderSoft),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Informasi Pemilik Kos',
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+          ),
+          const SizedBox(height: 12),
+          _OwnerHeaderRow(
+            ownerName: ownerName,
+            institution: institution,
+            phone: phone,
+          ),
+          const SizedBox(height: 12),
+          _OwnerRatingStatsStrip(summary: summary),
+        ],
+      ),
+    );
+  }
+}
+
+class _OwnerHeaderRow extends StatelessWidget {
+  final String ownerName;
+  final String? institution;
+  final String phone;
+
+  const _OwnerHeaderRow({
+    required this.ownerName,
+    this.institution,
+    required this.phone,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        CircleAvatar(
+          radius: 22,
+          backgroundColor: AppColors.primaryAccent.withValues(alpha: 0.14),
+          child: const Icon(Icons.storefront_rounded, color: AppColors.primaryAccent, size: 22),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                ownerName,
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+              ),
+              if (institution != null && institution!.trim().isNotEmpty)
+                Text(
+                  institution!,
+                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.primaryAccent),
+                ),
+              if (phone.trim().isNotEmpty)
+                Text(
+                  'Kontak: $phone',
+                  style: const TextStyle(fontSize: 11, color: AppColors.textSecondaryMuted),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _OwnerRatingStatsStrip extends StatelessWidget {
+  final OwnerRatingSummary summary;
+
+  const _OwnerRatingStatsStrip({required this.summary});
+
+  @override
+  Widget build(BuildContext context) {
+    final ratingText = summary.hasRating
+        ? '${summary.averageRating.toStringAsFixed(1)} ★ (${summary.totalReviews} ulasan)'
+        : 'Belum ada rating';
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.backgroundColor,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.surfaceBorderSoft),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.star_rounded, color: AppColors.premiumGold, size: 18),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Rata-rata Rating Pemilik',
+                  style: TextStyle(fontSize: 10, color: AppColors.textSecondaryMuted),
+                ),
+                Text(
+                  ratingText,
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: AppColors.primaryAccent.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              '${summary.totalKos} Kos • ${summary.remainingRooms} Kamar Kosong',
+              style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.primaryAccent),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Bagian 5: Ulasan & Penilaian Bintang (Menggunakan flutter_rating_bar)
 class DetailRatingSection extends StatefulWidget {
   final KosModel kos;

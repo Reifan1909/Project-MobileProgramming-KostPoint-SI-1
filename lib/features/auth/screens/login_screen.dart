@@ -297,6 +297,8 @@ class _RoleTabItem extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
@@ -305,6 +307,8 @@ class _RoleTabItem extends StatelessWidget {
             ),
             Text(
               subtitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 10,
                 color: isSelected ? AppColors.primaryAccent : AppColors.textSecondaryMuted,

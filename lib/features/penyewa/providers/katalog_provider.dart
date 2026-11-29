@@ -262,6 +262,18 @@ class KatalogProvider with ChangeNotifier {
     await _saveToStorage();
   }
 
+  /// Mengubah status PRO / Premium pada kos tertentu (khususnya oleh Admin)
+  Future<void> toggleKosPremium(String kosId) async {
+    await _initFuture;
+    final index = _kosList.indexWhere((k) => k.id == kosId);
+    if (index == -1) return;
+
+    final current = _kosList[index];
+    _kosList[index] = current.copyWith(isPremium: !current.isPremium);
+    notifyListeners();
+    await _saveToStorage();
+  }
+
   /// Menautkan ownerId ke kos yang sudah tersimpan sebelumnya
   Future<void> assignOwnerToKos(String kosId, String ownerId) async {
     await _initFuture;
@@ -273,4 +285,140 @@ class KatalogProvider with ChangeNotifier {
     notifyListeners();
     await _saveToStorage();
   }
+
+  /// Menghitung ringkasan performa & rata-rata rating gabungan dari seluruh kos milik seorang pemilik
+  OwnerRatingSummary getOwnerSummary({
+    String ownerId = '',
+    String ownerPhone = '',
+    List<String> managedKosIds = const [],
+  }) {
+    final normalizedPhone = _digitsOnlyPhone(ownerPhone);
+    final ownedKos = _kosList.where((kos) {
+      if (managedKosIds.contains(kos.id)) return true;
+      if (ownerId.isNotEmpty && kos.ownerId == ownerId) return true;
+      if (normalizedPhone.isNotEmpty &&
+          kos.ownerId.isEmpty &&
+          _digitsOnlyPhone(kos.ownerPhone) == normalizedPhone) {
+        return true;
+      }
+      return false;
+    }).toList();
+
+    var totalReviews = 0;
+    var totalScore = 0.0;
+    var proKosCount = 0;
+    var totalRooms = 0;
+    var remainingRooms = 0;
+
+    for (final kos in ownedKos) {
+      if (kos.isPremium) proKosCount++;
+      totalRooms += kos.totalRooms;
+      remainingRooms += kos.remainingRooms;
+      if (kos.reviews.isNotEmpty) {
+        totalReviews += kos.reviews.length;
+        totalScore += kos.reviews.fold<double>(0.0, (s, r) => s + r.rating);
+      } else if (kos.hasRating) {
+        totalReviews += kos.reviewCount;
+        totalScore += kos.rating * kos.reviewCount;
+      }
+    }
+
+    final avgRating = totalReviews > 0
+        ? double.parse((totalScore / totalReviews).toStringAsFixed(1))
+        : 0.0;
+
+    return OwnerRatingSummary(
+      ownedKosList: ownedKos,
+      averageRating: avgRating,
+      totalReviews: totalReviews,
+      proKosCount: proKosCount,
+      totalRooms: totalRooms,
+      remainingRooms: remainingRooms,
+    );
+  }
+
+  /// Menghitung ringkasan aktivitas ulasan & rating yang pernah diberikan oleh penyewa
+  TenantActivitySummary getTenantSummary(String userId) {
+    final entries = <TenantReviewEntry>[];
+    var totalScore = 0.0;
+
+    for (final kos in _kosList) {
+      for (final review in kos.reviews) {
+        if (review.userId == userId) {
+          entries.add(
+            TenantReviewEntry(
+              kosId: kos.id,
+              kosName: kos.name,
+              review: review,
+            ),
+          );
+          totalScore += review.rating;
+        }
+      }
+    }
+
+    entries.sort((a, b) => b.review.createdAt.compareTo(a.review.createdAt));
+    final avgGiven = entries.isNotEmpty
+        ? double.parse((totalScore / entries.length).toStringAsFixed(1))
+        : 0.0;
+
+    return TenantActivitySummary(
+      reviewsGiven: entries,
+      averageRatingGiven: avgGiven,
+    );
+  }
+
+  static String _digitsOnlyPhone(String phone) {
+    final digits = phone.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.startsWith('62')) return '0${digits.substring(2)}';
+    return digits;
+  }
+}
+
+/// Ringkasan statistik & rata-rata rating gabungan pemilik kos
+class OwnerRatingSummary {
+  final List<KosModel> ownedKosList;
+  final double averageRating;
+  final int totalReviews;
+  final int proKosCount;
+  final int totalRooms;
+  final int remainingRooms;
+
+  const OwnerRatingSummary({
+    required this.ownedKosList,
+    required this.averageRating,
+    required this.totalReviews,
+    required this.proKosCount,
+    required this.totalRooms,
+    required this.remainingRooms,
+  });
+
+  int get totalKos => ownedKosList.length;
+  bool get hasRating => totalReviews > 0 && averageRating > 0;
+}
+
+/// Item ulasan yang ditulis oleh penyewa pada suatu kos
+class TenantReviewEntry {
+  final String kosId;
+  final String kosName;
+  final KosReview review;
+
+  const TenantReviewEntry({
+    required this.kosId,
+    required this.kosName,
+    required this.review,
+  });
+}
+
+/// Ringkasan aktivitas ulasan penyewa
+class TenantActivitySummary {
+  final List<TenantReviewEntry> reviewsGiven;
+  final double averageRatingGiven;
+
+  const TenantActivitySummary({
+    required this.reviewsGiven,
+    required this.averageRatingGiven,
+  });
+
+  int get reviewCount => reviewsGiven.length;
 }

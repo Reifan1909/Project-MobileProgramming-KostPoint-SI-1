@@ -218,14 +218,20 @@ class _KatalogAppBar extends StatelessWidget implements PreferredSizeWidget {
                   child: Row(
                     children: [
                       Icon(
-                        auth.isPemilik ? Icons.storefront_rounded : Icons.verified_user_rounded,
+                        auth.isAdmin
+                            ? Icons.admin_panel_settings_rounded
+                            : (auth.isPemilik
+                                ? Icons.storefront_rounded
+                                : Icons.verified_user_rounded),
                         size: 14,
                         color: AppColors.primaryAccent,
                       ),
                       const SizedBox(width: 4),
                       Text(
                         auth.currentUser?.name.split(' ').first ??
-                            (auth.isPemilik ? 'Pemilik' : 'Penyewa'),
+                            (auth.isAdmin
+                                ? 'Admin'
+                                : (auth.isPemilik ? 'Pemilik' : 'Penyewa')),
                         style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
